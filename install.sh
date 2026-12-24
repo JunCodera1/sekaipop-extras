@@ -43,7 +43,6 @@ do_install() {
     die "$keys already binds the window list; remove those lines first, or every key would act twice"
   fi
   for name in "${SCRIPTS[@]}"; do put 755 "$HERE/bin/$name" "$BIN/$name"; done
-  # shell.qml last: a running window list reloads when it changes
   for name in Devices.qml shell.qml; do put 644 "$HERE/quickshell/sekai-tabs/$name" "$QS/$name"; done
   python3 -I "$HERE/tools/make-sounds.py" "$SOUNDS"
   put 644 "$HERE/hypr/sekai-extras.lua" "$CUSTOM/sekai-extras.lua"
