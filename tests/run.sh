@@ -5,7 +5,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "${T:?}"' EXIT
 fails=0
-ok() { local what=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok   $what"; else echo "FAIL $what"; fails=$((fails + 1)); fi; }
+ok() { local what=$1; shift; local said; if said=$("$@" 2>&1); then echo "ok   $what"; else echo "FAIL $what"; printf '%s\n' "$said" | tail -8; fails=$((fails + 1)); fi; }
 not() { ! "$@"; }
 
 # stand-ins for programs the test machine may not have

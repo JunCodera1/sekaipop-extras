@@ -16,8 +16,8 @@ try:
     manifest = '"AppState"\n{\n\t"appid"\t\t"%s"\n\t"name"\t\t"%s"\n\t"StateFlags"\t\t"%s"\n\t"BytesToDownload"\t\t"200"\n\t"BytesDownloaded"\t\t"50"\n\t"LastPlayed"\t\t"99"\n}\n'
     for app, name, flags in (("10", "Good\u2122 Game", 4), ("11", "Half Game", 1026), ("12", "Proton 10.0", 4)):
         write(f"{data}/Steam/steamapps/appmanifest_{app}.acf", manifest % (app, name, flags))
-    shutil.copy(shutil.which("sleep"), home + "/bin/Own.exe")
-    write(home + "/.config/sekai-extras/games.json", json.dumps([{"id": "own", "name": "Own", "run": home + "/bin/Own.exe 60", "exe": "Own.exe"}, {"id": "Bad Id", "run": "x"}, {"id": "broken", "run": "/no/such/program"}]))
+    shutil.copy(shutil.which("bash"), home + "/bin/Own.exe")        # not sleep: some systems have one program for all such tools, which goes by its name
+    write(home + "/.config/sekai-extras/games.json", json.dumps([{"id": "own", "name": "Own", "run": home + "/bin/Own.exe -c 'sleep 20; :'", "exe": "Own.exe"}, {"id": "Bad Id", "run": "x"}, {"id": "broken", "run": "/no/such/program"}]))
     write(home + "/.config/sekai-extras/covers/own.png", "x")
     write(home + "/fstab", f"# note\nUUID=1 / ext4 defaults 0 1\nUUID=2 {home}/drive ext4 defaults 0 2\n")
     write(home + "/bin/hyprctl", "#!/bin/sh\necho '[]'\n", 0o755)
