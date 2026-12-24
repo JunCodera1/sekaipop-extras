@@ -43,6 +43,8 @@ ShellRoot {
     }
     function released() { if (open && !sticky) commit() }
 
+    Devices {}
+
     Timer { id: showLater; interval: 130; onTriggered: if (root.open) root.shown = true }
 
     Process {
@@ -143,7 +145,7 @@ ShellRoot {
                                 anchors.centerIn: parent
                                 width: Math.min(implicitWidth, grid.width - 40)
                                 text: root.wins[root.index]?.title ?? "Open windows"
-                                elide: Text.ElideRight
+                                elide: Text.ElideRight; textFormat: Text.PlainText
                                 font { pixelSize: 16; bold: true } color: root.navy
                             }
                         }
@@ -188,7 +190,7 @@ ShellRoot {
                                             source: Quickshell.iconPath(card.entry?.icon ?? card.modelData.class, "application-x-executable")
                                         }
                                         Text {
-                                            width: card.width - 92; elide: Text.ElideRight
+                                            width: card.width - 92; elide: Text.ElideRight; textFormat: Text.PlainText
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: card.entry?.name || card.modelData.title
                                             font { pixelSize: 14; bold: card.sel } color: root.navy

@@ -9,7 +9,8 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 ## What you get
 
 - **Window list**: Alt+Tab shows every window with a preview, across workspaces. A quick tap switches straight to the last window. Resting the pointer in the top-left corner opens it too.
-- **Sound effects** for login, windows, workspaces, notifications, screenshots and the charger. They stay silent while a game or full-screen window is in front.
+- **Device panel**: plugging in a USB drive, memory card or Android phone shows a small card. Open a drive, remove it safely, browse a phone's files or mirror its screen.
+- **Sound effects** for login, windows, workspaces, notifications, screenshots, devices and the charger. They stay silent while a game or full-screen window is in front.
 - **Three-finger swipes** (optional): left/right changes workspace, up opens the window list, down closes it. Only for Hyprland running *inside* another compositor such as KWin; on its own, SekaiPop already has gestures.
 
 ## Install
@@ -39,12 +40,22 @@ This adds a udev rule that lets the person signed in at the computer read the to
 |---|---|
 | Alt+Tab, Alt+Shift+Tab | Window list, forwards or backwards; let go of Alt to switch |
 | Arrows, Enter, Esc | Move, choose or close when the list was opened from the corner |
+| Ctrl+Super+D | Device panel |
 | Ctrl+Super+M | All sounds on or off |
+
+## Drives and phones
+
+- Nothing is mounted until you press Open, and nothing here can format or delete.
+- If a drive is busy it stays connected, and the panel names the programs using it.
+- A drive listed in `/etc/fstab`, or mounted outside `/run/media` and `/media`, counts as always connected and cannot be removed from the panel.
+- Encrypted drives are shown but cannot be unlocked here.
+- Phone files need Dolphin and kio-extras, and "File transfer" chosen on the phone. Mirroring needs scrcpy, android-tools, and USB debugging turned on.
+- The panel follows your system language (English or Vietnamese). To choose, put `en` or `vi` in `~/.config/sekai-extras/lang`.
 
 ## Sounds
 
 The default sounds are generated on your computer by [tools/make-sounds.py](tools/make-sounds.py).
-To use your own, put a file such as `open.ogg` in `~/Music/sekai-sounds`. Names: `login open close workspace notify screenshot plug unplug on`.
+To use your own, put a file such as `open.ogg` in `~/Music/sekai-sounds`. Names: `login open close workspace notify screenshot plug unplug device device-off on`.
 
 ```bash
 sekai-sound play notify
@@ -53,15 +64,15 @@ sekai-sound mute close          # or: unmute close
 
 ## Files it adds
 
-- `~/.local/bin/`: `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
-- `~/.config/quickshell/sekai-tabs/shell.qml`
+- `~/.local/bin/`: `sekai-devices`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
+- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`
 - `~/.config/hypr/custom/sekai-extras.lua`, and one line in `custom/keybinds.lua` that loads it
 - `~/.local/share/sekai-sounds/` (kept when you uninstall)
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, only with `swipe on`
 
 ## Tested on
 
-One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried.
+One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far.
 
 Tests: `tests/run.sh`
 

@@ -8,7 +8,7 @@ CUSTOM=${XDG_CONFIG_HOME:-$HOME/.config}/hypr/custom
 SOUNDS=$HOME/.local/share/sekai-sounds
 RULE=/etc/udev/rules.d/70-sekai-touchpad.rules
 LINE='pcall(require, "custom.sekai-extras") -- added by sekaipop-extras'
-SCRIPTS=(sekai-sound sekai-swipe sekai-tabs-run)
+SCRIPTS=(sekai-devices sekai-sound sekai-swipe sekai-tabs-run)
 
 die() { echo "Error: $*" >&2; exit 1; }
 
@@ -25,7 +25,7 @@ T
 
 check() {
   local missing=0 tool
-  for tool in hyprctl qs python3 pw-play dbus-monitor notify-send flock; do
+  for tool in hyprctl qs python3 pw-play dbus-monitor notify-send flock lsblk udisksctl udevadm; do
     if command -v "$tool" >/dev/null; then echo "ok       $tool"; else echo "missing  $tool"; missing=1; fi
   done
   return "$missing"
@@ -43,7 +43,8 @@ do_install() {
     die "$keys already binds the window list; remove those lines first, or every key would act twice"
   fi
   for name in "${SCRIPTS[@]}"; do put 755 "$HERE/bin/$name" "$BIN/$name"; done
-  put 644 "$HERE/quickshell/sekai-tabs/shell.qml" "$QS/shell.qml"
+  # shell.qml last: a running window list reloads when it changes
+  for name in Devices.qml shell.qml; do put 644 "$HERE/quickshell/sekai-tabs/$name" "$QS/$name"; done
   python3 -I "$HERE/tools/make-sounds.py" "$SOUNDS"
   put 644 "$HERE/hypr/sekai-extras.lua" "$CUSTOM/sekai-extras.lua"
   if ! grep -qsF "$LINE" "$keys"; then
@@ -61,7 +62,7 @@ do_uninstall() {
     rest=$(grep -vF "$LINE" "$keys" || true)        # nothing left is fine
     printf '%s\n' "$rest" > "$keys"                 # keeps the file itself, which may be a link
   fi
-  rm -f "${CUSTOM:?}/sekai-extras.lua" "${QS:?}/shell.qml"
+  rm -f "${CUSTOM:?}/sekai-extras.lua" "${QS:?}/shell.qml" "${QS:?}/Devices.qml"
   for name in "${SCRIPTS[@]}"; do rm -f "${BIN:?}/${name:?}"; done
   rmdir "${QS:?}" 2>/dev/null || true
   echo "Removed. Log out and back in to finish. Sounds are still in $SOUNDS."

@@ -1,4 +1,4 @@
--- SekaiPop extras: window list, sounds and swipes. Installed and replaced by install.sh, so put your
+-- SekaiPop extras: window list, device panel, sounds and swipes. Installed and replaced by install.sh, so put your
 -- own changes in custom/keybinds.lua instead.
 local BIN = (os.getenv("HOME") or "") .. "/.local/bin/"
 
@@ -25,6 +25,7 @@ end
 hl.bind("ALT + Tab", tabs("next"), { repeating = true, description = "Windows: Window list" })
 hl.bind("ALT + SHIFT + Tab", tabs("prev"), { repeating = true, description = "Windows: Window list, backwards" })
 
+hl.bind("SUPER + CTRL + D", hl.dsp.global("sekai-tabs:devices"), { description = "Shell (more): USB drives and phones" })
 hl.bind("SUPER + CTRL + M", hl.dsp.exec_cmd(BIN .. "sekai-sound toggle"), { description = "Media: Sound effects on/off" })
 hl.bind("Print", hl.dsp.exec_cmd(BIN .. "sekai-sound play screenshot"))
 hl.bind("CTRL + Print", hl.dsp.exec_cmd(BIN .. "sekai-sound play screenshot"))

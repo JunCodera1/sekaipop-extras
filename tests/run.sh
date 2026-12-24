@@ -10,7 +10,7 @@ not() { ! "$@"; }
 
 # stand-ins for programs the test machine may not have
 mkdir -p "$T/fake"
-for p in hyprctl qs pw-play dbus-monitor notify-send; do printf '#!/bin/sh\nexit 0\n' > "$T/fake/$p"; chmod +x "$T/fake/$p"; done
+for p in hyprctl qs pw-play dbus-monitor notify-send udisksctl; do printf '#!/bin/sh\nexit 0\n' > "$T/fake/$p"; chmod +x "$T/fake/$p"; done
 export PATH="$T/fake:$PATH" HOME="$T/home"; unset XDG_CONFIG_HOME
 C=$HOME/.config/hypr/custom
 inst() { "$HERE/install.sh" "$@"; }
@@ -20,10 +20,10 @@ ok "refuses without SekaiPop" not inst
 ok "and leaves nothing behind" test ! -e "$HOME/.local"
 mkdir -p "$C"; printf -- '-- mine\nhl.bind("X", 1)' > "$C/keybinds.lua"; cp "$C/keybinds.lua" "$T/before"; echo >> "$T/before"
 ok "installs" inst
-for p in sekai-sound sekai-swipe sekai-tabs-run; do ok "$p is runnable" test -x "$HOME/.local/bin/$p"; done
-ok "window list in place" test -s "$HOME/.config/quickshell/sekai-tabs/shell.qml"
+for p in sekai-devices sekai-sound sekai-swipe sekai-tabs-run; do ok "$p is runnable" test -x "$HOME/.local/bin/$p"; done
+ok "window list in place" test -s "$HOME/.config/quickshell/sekai-tabs/shell.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/Devices.qml"
 ok "my own binds are kept" grep -qx 'hl.bind("X", 1)' "$C/keybinds.lua"
-ok "nine sounds made" test "$(find "$HOME/.local/share/sekai-sounds" -name '*.wav' | wc -l)" = 9
+ok "every sound made" test "$(find "$HOME/.local/share/sekai-sounds" -name '*.wav' | wc -l)" = 11
 echo own > "$HOME/.local/share/sekai-sounds/open.wav"
 ok "installs again" inst
 ok "loaded only once" test "$(grep -c sekaipop-extras "$C/keybinds.lua")" = 1
@@ -46,6 +46,7 @@ ok "refuses to bind twice" not inst
 ok "unknown command fails" not inst nonsense
 
 ok "swipe logic" python3 -I "$HERE/tests/swipe.py" "$HERE/bin/sekai-swipe"
+ok "drives and phones" python3 -I "$HERE/tests/devices.py" "$HERE/bin/sekai-devices"
 if command -v luac >/dev/null; then ok "lua is valid" luac -p "$HERE/hypr/sekai-extras.lua"; fi
 
 echo; if [ "$fails" = 0 ]; then echo "All tests passed"; else echo "$fails failed"; exit 1; fi

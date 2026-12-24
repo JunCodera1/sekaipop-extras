@@ -5,13 +5,13 @@
   sekai-sound toggle        turn all sounds on or off
   sekai-sound mute <name>   switch one sound off ("unmute" brings it back)
 Own sounds: put <name>.ogg/.wav/.mp3/.flac in ~/Music/sekai-sounds, they win over the defaults.
-Names: login open close workspace notify screenshot plug unplug on
+Names: login open close workspace notify screenshot plug unplug device device-off on
 """
 import fcntl, glob, json, os, re, socket, subprocess, sys, threading, time
 HOME = os.path.expanduser("~")
 DIRS = [HOME + "/Music/sekai-sounds", HOME + "/.local/share/sekai-sounds"]
 OFF = HOME + "/.local/state/sekai-sound-off"
-VOLUME = dict(login=.55, open=.35, close=.3, workspace=.3, notify=.5, screenshot=.5, plug=.5, unplug=.5, on=.5)
+VOLUME = dict(login=.55, open=.35, close=.3, workspace=.3, notify=.5, screenshot=.5, plug=.5, unplug=.5, device=.5, **{"device-off": .5}, on=.5)
 RUN = os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
 GAME = re.compile(r"^(steam_app_|gamescope|.*\.exe$|.*(genshin|zenless|starrail))", re.I)
 MUTED = HOME + "/.config/sekai-extras/muted"   # one sound name per line

@@ -1,0 +1,190 @@
+#!/usr/bin/python3 -I
+"""USB drives, memory cards and Android phones, for the SekaiPop device panel.
+  sekai-devices watch            print the devices as JSON, again after every change
+  sekai-devices list             print them once
+  sekai-devices open <volume>    mount a volume if needed and show its files
+  sekai-devices eject <drive>    unmount everything on a drive and switch it off
+  sekai-devices files <phone>    show a phone's files
+  sekai-devices mirror <phone>   show a phone's screen (scrcpy)
+Commands print {"ok": …, "code": …}. Nothing is mounted by itself, and nothing here formats or deletes.
+A drive listed in /etc/fstab, or mounted outside /run/media and /media, is "fixed": it is never ejected."""
+import glob, json, os, select, shutil, subprocess, sys, time
+NOT_FILES = {"swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "zfs_member", "bcache", "BitLocker"}
+COLUMNS = "NAME,PATH,TYPE,TRAN,RM,HOTPLUG,SIZE,FSTYPE,LABEL,PARTLABEL,UUID,PARTUUID,MOUNTPOINTS,MODEL,VENDOR,FSAVAIL"
+
+def read(path):
+    try:
+        with open(path, errors="replace") as f: return f.read().strip()
+    except OSError: return ""
+
+def run(*cmd, timeout=None):
+    try: p = subprocess.run(cmd, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e: return 1, str(e)
+    return p.returncode, p.stdout + p.stderr
+
+def start(*cmd):
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+# ---- drives
+def tree(node):
+    yield node
+    for child in node.get("children") or []: yield from tree(child)
+
+def mounts(node): return [m for m in node.get("mountpoints") or [] if m]
+
+def in_fstab(node, fstab):
+    names = {node["path"]} | {key + "=" + node[col] for key, col in
+             (("UUID", "uuid"), ("PARTUUID", "partuuid"), ("LABEL", "label"), ("PARTLABEL", "partlabel")) if node.get(col)}
+    for line in fstab.splitlines():
+        first = line.split()[0].replace('"', "") if line.split() else "#"
+        if first.startswith("/dev/"): first = os.path.realpath(first)
+        if first in names: return True
+    return False
+
+def drives(devices, fstab, loops=False):
+    out = []
+    for disk in devices:
+        usb = disk.get("tran") == "usb"
+        card = disk["name"].startswith("mmcblk") and disk.get("hotplug")
+        if not (disk["type"] == "disk" and (usb or card or disk.get("rm")) or loops and disk["type"] == "loop"): continue
+        if not disk.get("size"): continue                       # an empty card reader
+        nodes = list(tree(disk)); volumes = []
+        for n in nodes:
+            if not n.get("fstype"): continue
+            if n["fstype"] in NOT_FILES and n["fstype"] not in ("crypto_LUKS", "BitLocker"): continue
+            if n["fstype"] in NOT_FILES and n.get("children"): continue     # unlocked: its inside is listed instead
+            volumes.append(dict(id=n["path"], label=n.get("label") or "", size=n["size"], free=n.get("fsavail"),
+                                mounted=bool(mounts(n)), locked=n["fstype"] in NOT_FILES))
+        fixed = any(in_fstab(n, fstab) for n in nodes) or any(
+            not m.startswith(("/run/media/", "/media/")) for n in nodes for m in mounts(n))
+        name = " ".join(((disk.get("vendor") or "") + " " + (disk.get("model") or "")).split())
+        out.append(dict(id=disk["path"], name=name, size=disk["size"], card=bool(card), fixed=fixed, volumes=volumes))
+    return out
+
+def blocks():
+    code, text = run("lsblk", "-J", "-b", "-o", COLUMNS, timeout=20)
+    try: return json.loads(text)["blockdevices"]
+    except (ValueError, KeyError): return []
+
+def all_drives(devices=None):
+    return drives(blocks() if devices is None else devices, read("/etc/fstab"), "SEKAI_DEVICES_LOOP" in os.environ)
+
+# ---- phones
+def phones():
+    out = []
+    for d in sorted(glob.glob("/sys/bus/usb/devices/*")):
+        number = read(d + "/dev")
+        if not number: continue
+        known = read("/run/udev/data/c" + number)
+        mtp, debug = "ID_MTP_DEVICE=1" in known, ":ff4201:" in known
+        if not (mtp or debug): continue
+        maker, model = read(d + "/manufacturer"), read(d + "/product")
+        name = model if model.lower().startswith(maker.lower()) else maker + " " + model
+        out.append(dict(id=os.path.basename(d), name=name.strip() or "Android", files=mtp, debug=debug))
+    return out
+
+def language():
+    chosen = read(os.path.expanduser("~/.config/sekai-extras/lang"))
+    return (chosen or os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en")[:2]
+
+def state(): return dict(lang=language(), drives=all_drives(), phones=phones())
+
+def watch():
+    """Ends when standard input closes, so it never outlives the panel. Any input asks for a fresh look."""
+    events = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=block", "--subsystem-match=usb"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    table = open("/proc/self/mountinfo")
+    poll = select.poll(); last = None
+    poll.register(0, select.POLLIN); poll.register(events.stdout, select.POLLIN); poll.register(table, select.POLLPRI)
+    try:
+        while True:
+            now = json.dumps(state())
+            if now != last: print(now, flush=True); last = now
+            wait = None
+            while ready := poll.poll(wait):                     # let a burst of events settle first
+                for fd, what in ready:
+                    if fd == table.fileno(): table.seek(0); table.read()
+                    elif not os.read(fd, 65536): return         # panel or udevadm gone
+                wait = 350
+    finally: events.terminate()
+
+# ---- actions
+def file_manager(address):
+    for name in ("dolphin", "nautilus", "nemo", "thunar", "pcmanfm-qt", "pcmanfm"):
+        if shutil.which(name): return [name, address]
+    return ["xdg-open", address]                                # may be a code editor, so only as a last resort
+
+def open_volume(path):
+    known = blocks()
+    if not any(v["id"] == path and not v["locked"] for d in all_drives(known) for v in d["volumes"]): return "gone"
+    def where(): return next((m for disk in known for n in tree(disk) if n["path"] == path for m in mounts(n)), None)
+    if not where():
+        code, text = run("udisksctl", "mount", "-b", path, "--no-user-interaction", timeout=60)
+        known = blocks()
+        if not where(): print(text.strip(), file=sys.stderr); return "mountfail"
+    start(*file_manager(where()))
+
+def users_of(points):
+    """Names of my programs that have something open under these folders."""
+    names = set()
+    for p in glob.glob("/proc/[0-9]*"):
+        for link in [p + "/cwd"] + glob.glob(p + "/fd/*"):
+            try: target = os.readlink(link)
+            except OSError: continue
+            if any(target == m or target.startswith(m + "/") for m in points): names.add(read(p + "/comm")); break
+    return sorted(names)
+
+def eject(path):
+    known = blocks()
+    drive = next((d for d in all_drives(known) if d["id"] == path), None)
+    if not drive: return "gone"
+    if drive["fixed"]: return "fixed"
+    nodes = list(tree(next(d for d in known if d["path"] == path)))
+    for n in reversed(nodes):                                   # insides first
+        for _ in mounts(n):
+            code, text = run("udisksctl", "unmount", "-b", n["path"], "--no-user-interaction")   # waits until all is written
+            if code: print(text.strip(), file=sys.stderr); return "busy", users_of(mounts(n))
+        if n.get("fstype") == "crypto_LUKS" and n.get("children"):
+            code, text = run("udisksctl", "lock", "-b", n["path"], "--no-user-interaction")
+            if code: return "busy", []
+    left = next((d for d in blocks() if d["path"] == path), None)
+    if left and any(mounts(n) for n in tree(left)): return "busy", []
+    if left and left.get("tran") == "usb" and not left.get("rm"):   # leave sticks and card readers powered: other cards may be in use
+        run("udisksctl", "power-off", "-b", path, "--no-user-interaction", timeout=30)
+
+def find_phone(which): return next((p for p in phones() if p["id"] == which), None)
+
+def files(which):
+    phone = find_phone(which)
+    if not phone: return "gone"
+    if not phone["files"]: return "nofiles"
+    if not shutil.which("dolphin"): return "nodolphin"
+    start("dolphin", "mtp:/")
+
+def mirror(which):
+    phone = find_phone(which)
+    if not phone: return "gone"
+    if not (shutil.which("scrcpy") and shutil.which("adb")): return "noscrcpy"
+    if not phone["debug"]: return "nodebug"
+    serial = read("/sys/bus/usb/devices/" + which + "/serial")
+    for _ in range(8):                                          # the first call starts adb and needs a moment
+        code, text = run("adb", "-s", serial, "get-state", timeout=20)
+        if not code or "unauthorized" in text: break
+        time.sleep(.5)
+    if code: return "unauthorized" if "unauthorized" in text else "mirrorfail"
+    try: return "mirrorfail" if start("scrcpy", "-s", serial).wait(timeout=4) else None
+    except subprocess.TimeoutExpired: return None               # still running: it works
+
+def main(args):
+    actions = dict(open=open_volume, eject=eject, files=files, mirror=mirror)
+    if args == ["watch"]: watch()
+    elif args == ["list"]: print(json.dumps(state(), indent=1))
+    elif len(args) == 2 and args[0] in actions:
+        answer = actions[args[0]](args[1])
+        code, who = answer if isinstance(answer, tuple) else (answer, [])
+        print(json.dumps(dict(ok=not code, code=code or "ok", who=who)))
+        return 1 if code else 0
+    else: print(__doc__); return 2
+if __name__ == "__main__":
+    try: sys.exit(main(sys.argv[1:]))
+    except (KeyboardInterrupt, BrokenPipeError): pass

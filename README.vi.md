@@ -9,7 +9,8 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 ## Có gì
 
 - **Danh sách cửa sổ**: Alt+Tab hiện mọi cửa sổ kèm hình xem trước, ở tất cả workspace. Bấm nhanh thì chuyển thẳng về cửa sổ trước đó. Để chuột ở góc trên bên trái cũng mở được.
-- **Âm thanh** khi đăng nhập, mở/đóng cửa sổ, đổi workspace, có thông báo, chụp màn hình, cắm/rút sạc. Tự im khi đang chơi game hoặc xem toàn màn hình.
+- **Bảng thiết bị**: cắm USB, thẻ nhớ hoặc điện thoại Android thì hiện một thẻ nhỏ. Mở ổ, tháo an toàn, xem file hoặc chiếu màn hình điện thoại.
+- **Âm thanh** khi đăng nhập, mở/đóng cửa sổ, đổi workspace, có thông báo, chụp màn hình, cắm/rút thiết bị và sạc. Tự im khi đang chơi game hoặc xem toàn màn hình.
 - **Vuốt 3 ngón** (tùy chọn): trái/phải đổi workspace, lên mở danh sách, xuống đóng. Chỉ dành cho Hyprland chạy *bên trong* trình quản lý khác như KWin; chạy trực tiếp thì SekaiPop đã có sẵn cử chỉ.
 
 ## Cài
@@ -39,12 +40,22 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 |---|---|
 | Alt+Tab, Alt+Shift+Tab | Danh sách cửa sổ, tới hoặc lùi; thả Alt để chuyển |
 | Mũi tên, Enter, Esc | Di chuyển, chọn, đóng khi mở danh sách từ góc màn hình |
+| Ctrl+Super+D | Bảng thiết bị |
 | Ctrl+Super+M | Bật/tắt toàn bộ âm thanh |
+
+## Ổ đĩa và điện thoại
+
+- Chỉ mở ổ khi bạn bấm Mở, và không có chức năng nào format hay xóa.
+- Ổ đang được dùng thì vẫn giữ kết nối, bảng sẽ ghi tên chương trình đang dùng.
+- Ổ có trong `/etc/fstab`, hoặc được gắn ngoài `/run/media` và `/media`, được coi là gắn cố định và không tháo được từ bảng.
+- Ổ mã hóa có hiện ra nhưng không mở khóa được ở đây.
+- Xem file điện thoại cần Dolphin, kio-extras và chọn "Truyền tệp" trên máy. Chiếu màn hình cần scrcpy, android-tools và bật Gỡ lỗi USB.
+- Bảng theo ngôn ngữ hệ thống (Anh hoặc Việt). Muốn chọn thì ghi `en` hoặc `vi` vào `~/.config/sekai-extras/lang`.
 
 ## Âm thanh
 
 Âm thanh mặc định được tạo ngay trên máy bạn bằng [tools/make-sounds.py](tools/make-sounds.py).
-Muốn dùng tiếng riêng thì đặt file như `open.ogg` vào `~/Music/sekai-sounds`. Các tên: `login open close workspace notify screenshot plug unplug on`.
+Muốn dùng tiếng riêng thì đặt file như `open.ogg` vào `~/Music/sekai-sounds`. Các tên: `login open close workspace notify screenshot plug unplug device device-off on`.
 
 ```bash
 sekai-sound play notify
@@ -53,15 +64,15 @@ sekai-sound mute close          # hoặc: unmute close
 
 ## Các file được thêm
 
-- `~/.local/bin/`: `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
-- `~/.config/quickshell/sekai-tabs/shell.qml`
+- `~/.local/bin/`: `sekai-devices`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
+- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`
 - `~/.config/hypr/custom/sekai-extras.lua`, và một dòng trong `custom/keybinds.lua` để nạp nó
 - `~/.local/share/sekai-sounds/` (giữ lại khi gỡ)
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, chỉ khi `swipe on`
 
 ## Đã thử trên
 
-Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp.
+Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập.
 
 Kiểm tra: `tests/run.sh`
 
