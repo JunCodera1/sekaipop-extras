@@ -1,0 +1,8 @@
+#!/bin/sh
+# Keeps the window list running: "Restart the shell" (Ctrl+Super+R) stops every qs, this one too.
+exec 9>"$XDG_RUNTIME_DIR/sekai-tabs.lock"; flock -n 9 || exit 0
+sock="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock"
+while [ -S "$sock" ] && hyprctl version >/dev/null 2>&1; do
+    qs -c sekai-tabs 9>&- >/dev/null 2>&1
+    sleep 1
+done

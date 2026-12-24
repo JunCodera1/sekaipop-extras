@@ -1,0 +1,80 @@
+#!/usr/bin/python3 -I
+"""Three-finger swipes for Hyprland running inside another compositor (such as KWin), which does not
+pass touchpad gestures on. Hyprland running on its own has gestures already and does not need this.
+Left/right: next/previous workspace. Up: window list. Down: close it.
+Reads only the touchpad; access comes from /etc/udev/rules.d/70-sekai-touchpad.rules."""
+import fcntl, glob, os, select, struct, subprocess, sys, time
+EV = struct.Struct("llHHi"); ABS = struct.Struct("6i")
+RUN = os.environ["XDG_RUNTIME_DIR"]
+
+class Swipe:
+    """Turns touch events into 'left' 'right' 'up' 'down'. All distances are in mm."""
+    STEP, LONG = 18, 55                       # first switch after 18 mm, another for each further 55 mm
+    def __init__(s, resx, resy):
+        s.res = (resx or 30, resy or 30); s.slot = 0; s.pos = {}; s.three = False; s.reset()
+    def reset(s): s.start = {}; s.axis = None; s.done = 0
+    def feed(s, typ, code, val):
+        if typ == 3:
+            if code == 0x2f: s.slot = val
+            elif code == 0x39:
+                if val < 0: s.pos.pop(s.slot, None)
+                else: s.pos[s.slot] = [None, None]
+                s.reset()
+            elif code in (0x35, 0x36) and s.slot in s.pos: s.pos[s.slot][code - 0x35] = val
+        elif typ == 0 and code == 0: return s.frame()
+    def frame(s):
+        if len(s.pos) != 3 or any(None in p for p in s.pos.values()): return None
+        if not s.start: s.start = {k: tuple(p) for k, p in s.pos.items()}; return None
+        d = [[(p[a] - s.start[k][a]) / s.res[a] for k, p in s.pos.items()] for a in (0, 1)]
+        dx, dy = (sum(v) / 3 for v in d)
+        if s.axis is None:
+            if max(abs(dx), abs(dy)) < 6: return None
+            s.axis = 0 if abs(dx) > abs(dy) else 1
+        m = (dx, dy)[s.axis]
+        if s.axis == 1:
+            if s.done or abs(m) < s.STEP: return None
+            s.done = 1; return "down" if m > 0 else "up"
+        n = 0 if abs(m) < s.STEP else 1 + int((abs(m) - s.STEP) / s.LONG)
+        n = n if m > 0 else -n
+        if n == s.done or abs(n) < abs(s.done) and n * s.done >= 0: return None
+        s.done = n; return "right" if m > 0 else "left"
+
+def run(*a): subprocess.Popen(a, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def ws(d): run("hyprctl", "dispatch", 'hl.dsp.focus({ workspace = "%s" })' % d)
+def act(g):
+    if g == "left": ws("r+1")                  # fingers left = next, like Plasma with natural scrolling
+    elif g == "right": ws("r-1")
+    elif g == "up": run("qs", "-c", "sekai-tabs", "ipc", "call", "tabs", "open")
+    elif g == "down": run("qs", "-c", "sekai-tabs", "ipc", "call", "tabs", "close")
+
+def touchpad():
+    for d in glob.glob("/sys/class/input/event*"):
+        try:
+            with open(d + "/dev") as f: number = f.read().strip()
+            with open("/run/udev/data/c" + number) as f: known = f.read()
+        except OSError: continue
+        if "ID_INPUT_TOUCHPAD=1" in known: return "/dev/input/" + os.path.basename(d)
+
+def main():
+    lock = open(RUN + "/sekai-swipe.lock", "w")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: sys.exit("already running")
+    sock = "%s/hypr/%s/.socket2.sock" % (RUN, os.environ["HYPRLAND_INSTANCE_SIGNATURE"])
+    while os.path.exists(sock):                # ends with the SekaiPop session
+        dev = touchpad()
+        try: fd = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
+        except (OSError, TypeError): time.sleep(3); continue
+        def info(code):
+            b = bytearray(ABS.size); fcntl.ioctl(fd, 0x80184540 + code, b); return ABS.unpack(b)
+        s = Swipe(info(0x35)[5], info(0x36)[5])
+        s.slot = info(0x2f)[0]                  # the kernel only reports the slot when it changes
+        try:
+            while os.path.exists(sock):
+                if not select.select([fd], [], [], 5)[0]: continue
+                data = os.read(fd, EV.size * 64)
+                for e in EV.iter_unpack(data):
+                    g = s.feed(*e[2:])
+                    if g: act(g)
+        except OSError: time.sleep(1)          # the touchpad went away, e.g. sleep
+        finally: os.close(fd)
+if __name__ == "__main__": main()

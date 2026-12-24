@@ -1,0 +1,111 @@
+#!/usr/bin/python3 -I
+"""Sound effects for SekaiPop.
+  sekai-sound daemon        listen for events and play sounds
+  sekai-sound play <name>   play one sound
+  sekai-sound toggle        turn all sounds on or off
+  sekai-sound mute <name>   switch one sound off ("unmute" brings it back)
+Own sounds: put <name>.ogg/.wav/.mp3/.flac in ~/Music/sekai-sounds, they win over the defaults.
+Names: login open close workspace notify screenshot plug unplug on
+"""
+import fcntl, glob, json, os, re, socket, subprocess, sys, threading, time
+HOME = os.path.expanduser("~")
+DIRS = [HOME + "/Music/sekai-sounds", HOME + "/.local/share/sekai-sounds"]
+OFF = HOME + "/.local/state/sekai-sound-off"
+VOLUME = dict(login=.55, open=.35, close=.3, workspace=.3, notify=.5, screenshot=.5, plug=.5, unplug=.5, on=.5)
+RUN = os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
+GAME = re.compile(r"^(steam_app_|gamescope|.*\.exe$|.*(genshin|zenless|starrail))", re.I)
+MUTED = HOME + "/.config/sekai-extras/muted"   # one sound name per line
+last = {}
+
+def hypr(name):
+    return "%s/hypr/%s/%s" % (RUN, os.environ["HYPRLAND_INSTANCE_SIGNATURE"], name)
+
+def muted():
+    try: return set(open(MUTED).read().split())
+    except OSError: return set()
+
+def busy():
+    """A full-screen window or a game in front: stay silent."""
+    try:
+        s = socket.socket(socket.AF_UNIX); s.settimeout(.5); s.connect(hypr(".socket.sock")); s.sendall(b"j/activewindow")
+        d = b""
+        while (b := s.recv(8192)): d += b
+        w = json.loads(d or b"{}")
+        return w.get("fullscreen", 0) >= 2 or bool(GAME.match(w.get("class", "")))
+    except Exception:
+        return False
+
+def play(name, force=False):
+    now = time.monotonic()
+    if not force:
+        if name in muted() or os.path.exists(OFF) or now - last.get(name, 0) < .12 or busy(): return
+    last[name] = now
+    for d in DIRS:
+        for e in ("ogg", "wav", "mp3", "flac", "oga"):
+            f = "%s/%s.%s" % (d, name, e)
+            if os.path.exists(f):
+                p = subprocess.Popen(["pw-play", "--volume", str(VOLUME.get(name, .5)), f], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                threading.Thread(target=p.wait, daemon=True).start()
+                return p
+
+def notifications():
+    p = subprocess.Popen(["dbus-monitor", "--session", "interface='org.freedesktop.Notifications',member='Notify'"], stdout=subprocess.PIPE, text=True, errors="replace")
+    strings, quiet, active = [], False, False
+    def done():
+        if active and not quiet:
+            shot = len(strings) > 2 and re.search(r"screenshot|screen snip", " ".join(strings[:4]), re.I)
+            play("screenshot" if shot else "notify")
+    for line in p.stdout:
+        if line.startswith("method call"):
+            active, strings, quiet = "member=Notify" in line, [], False
+        elif active:
+            m = re.match(r'   string "(.*)', line)
+            if m: strings.append(m[1])
+            if "suppress-sound" in line: quiet = True
+            if re.match(r"   int32 ", line):      # expire_timeout: the last argument
+                done(); active = False
+
+def power():
+    mains = [t for t in glob.glob("/sys/class/power_supply/*/type") if open(t).read().strip() == "Mains"]
+    if not mains: return
+    f = os.path.dirname(mains[0]) + "/online"; old = None
+    while True:
+        try: new = open(f).read().strip()
+        except OSError: return
+        if old is not None and new != old: play("plug" if new == "1" else "unplug")
+        old = new; time.sleep(1)
+
+def daemon():
+    lock = open(RUN + "/sekai-sound.lock", "w")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: sys.exit("already running")
+    for t in (notifications, power): threading.Thread(target=t, daemon=True).start()
+    s = socket.socket(socket.AF_UNIX); s.connect(hypr(".socket2.sock"))
+    known = set()
+    for line in s.makefile(errors="replace"):
+        ev, _, data = line.rstrip("\n").partition(">>")
+        if ev == "openwindow":
+            addr, ws, cls, title = (data.split(",", 3) + [""] * 4)[:4]
+            if title or not cls.startswith("steam_app"): known.add(addr); play("open")
+        elif ev == "closewindow":
+            if data in known or not known: play("close")
+            known.discard(data)
+        elif ev == "workspace":
+            play("workspace")
+
+cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+if cmd == "daemon": daemon()
+elif cmd == "play" and len(sys.argv) > 2:
+    p = play(sys.argv[2]); p and p.wait()
+elif cmd in ("mute", "unmute") and len(sys.argv) > 2:
+    if sys.argv[2] not in VOLUME: sys.exit("unknown sound: " + sys.argv[2])
+    names = muted() | {sys.argv[2]} if cmd == "mute" else muted() - {sys.argv[2]}
+    os.makedirs(os.path.dirname(MUTED), exist_ok=True)
+    with open(MUTED, "w") as out: out.write("".join(n + "\n" for n in sorted(names)))
+elif cmd == "toggle":
+    if os.path.exists(OFF): os.remove(OFF); on = True
+    else: os.makedirs(os.path.dirname(OFF), exist_ok=True); open(OFF, "w").close(); on = False
+    subprocess.run(["notify-send", "-h", "boolean:suppress-sound:true", "-t", "2000", "SekaiPop", "Sounds on" if on else "Sounds off"])
+    if on:
+        p = play("on", True); p and p.wait()
+else: print(__doc__)

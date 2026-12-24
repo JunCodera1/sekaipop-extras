@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Runs in a throwaway home folder: nothing of yours is touched.
+set -uo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+T=$(mktemp -d) || exit 1
+trap 'rm -rf "${T:?}"' EXIT
+fails=0
+ok() { local what=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok   $what"; else echo "FAIL $what"; fails=$((fails + 1)); fi; }
+not() { ! "$@"; }
+
+# stand-ins for programs the test machine may not have
+mkdir -p "$T/fake"
+for p in hyprctl qs pw-play dbus-monitor notify-send; do printf '#!/bin/sh\nexit 0\n' > "$T/fake/$p"; chmod +x "$T/fake/$p"; done
+export PATH="$T/fake:$PATH" HOME="$T/home"; unset XDG_CONFIG_HOME
+C=$HOME/.config/hypr/custom
+inst() { "$HERE/install.sh" "$@"; }
+
+mkdir -p "$HOME"
+ok "refuses without SekaiPop" not inst
+ok "and leaves nothing behind" test ! -e "$HOME/.local"
+mkdir -p "$C"; printf -- '-- mine\nhl.bind("X", 1)' > "$C/keybinds.lua"; cp "$C/keybinds.lua" "$T/before"; echo >> "$T/before"
+ok "installs" inst
+for p in sekai-sound sekai-swipe sekai-tabs-run; do ok "$p is runnable" test -x "$HOME/.local/bin/$p"; done
+ok "window list in place" test -s "$HOME/.config/quickshell/sekai-tabs/shell.qml"
+ok "my own binds are kept" grep -qx 'hl.bind("X", 1)' "$C/keybinds.lua"
+ok "nine sounds made" test "$(find "$HOME/.local/share/sekai-sounds" -name '*.wav' | wc -l)" = 9
+echo own > "$HOME/.local/share/sekai-sounds/open.wav"
+ok "installs again" inst
+ok "loaded only once" test "$(grep -c sekaipop-extras "$C/keybinds.lua")" = 1
+ok "a changed sound is kept" grep -qx own "$HOME/.local/share/sekai-sounds/open.wav"
+
+S=$HOME/.local/bin/sekai-sound
+ok "mutes a sound" "$S" mute close
+ok "remembers it" grep -qx close "$HOME/.config/sekai-extras/muted"
+ok "unmutes it" "$S" unmute close
+ok "forgets it" test ! -s "$HOME/.config/sekai-extras/muted"
+ok "refuses an unknown sound" not "$S" mute nothing
+
+ok "uninstalls" inst uninstall
+ok "scripts are gone" test ! -e "$S"
+ok "own binds unchanged" cmp "$T/before" "$C/keybinds.lua"
+ok "sounds stay" test -s "$HOME/.local/share/sekai-sounds/open.wav"
+echo 'hl.dsp.global("sekai-tabs:next")' >> "$C/keybinds.lua"
+ok "refuses to bind twice" not inst
+[ "$(id -u)" = 0 ] || ok "swipe asks for sudo" not inst swipe on
+ok "unknown command fails" not inst nonsense
+
+ok "swipe logic" python3 -I "$HERE/tests/swipe.py" "$HERE/bin/sekai-swipe"
+if command -v luac >/dev/null; then ok "lua is valid" luac -p "$HERE/hypr/sekai-extras.lua"; fi
+
+echo; if [ "$fails" = 0 ]; then echo "All tests passed"; else echo "$fails failed"; exit 1; fi
