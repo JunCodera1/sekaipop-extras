@@ -14,7 +14,7 @@ Column {
     property color accent: "#00EFDD"
     property color accentInk: "#4B4A6E"
     property color bad: "#C2255C"
-    property string family: ""
+    property string family: Qt.application.font.family
     spacing: 12
 
     component Pill: Rectangle {

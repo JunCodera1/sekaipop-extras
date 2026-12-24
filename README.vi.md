@@ -6,6 +6,12 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 
 > Dự án cá nhân, không chính thức, không liên quan tới SekaiPop, SEGA hay Colorful Palette. Không kèm hình hay nhạc của game.
 
+![Danh sách cửa sổ với bốn cửa sổ mẫu](docs/window-list.png)
+
+<img src="docs/devices.png" width="420" alt="Bảng thiết bị với USB và điện thoại mẫu">
+
+*Cửa sổ và thiết bị trong ảnh là mẫu.*
+
 ## Có gì
 
 - **Danh sách cửa sổ**: Alt+Tab hiện mọi cửa sổ kèm hình xem trước, ở tất cả workspace. Bấm nhanh thì chuyển thẳng về cửa sổ trước đó. Để chuột ở góc trên bên trái cũng mở được.

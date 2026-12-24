@@ -5,15 +5,15 @@ Item {
     id: root
     required property var host
     readonly property var t: root.host.theme
-    readonly property var state: root.host.service ? root.host.service.state : null
+    readonly property var devices: root.host.service ? root.host.service.state : null
     readonly property bool open: root.host.popup.open
 
     implicitWidth: 400
     implicitHeight: Math.min(list.height + 32, root.host.popup.maxHeight)
-    onOpenChanged: if (root.state) { if (root.open) root.state.refresh(); else { root.state.notes = ({}); root.state.message = null } }
+    onOpenChanged: if (root.devices) { if (root.open) root.devices.refresh(); else { root.devices.notes = ({}); root.devices.message = null } }
 
     Connections {
-        target: root.state
+        target: root.devices
         function onDone(verb, device, ok) { if (ok && verb !== "eject") root.host.popup.close() }
     }
     Flickable {
@@ -23,9 +23,9 @@ Item {
         Loader {
             id: list
             x: 16; y: 16; width: parent.width - 32
-            active: root.state !== null
+            active: root.devices !== null
             sourceComponent: DeviceList {
-                ctl: root.state
+                ctl: root.devices
                 ink: root.t.ink; line: root.t.line; cardLine: root.t.surfaceDivider
                 surface: root.t.surface; hover: root.t.surfaceHover
                 accent: root.t.accentCyan; accentInk: root.t.colBorder

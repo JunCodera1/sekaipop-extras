@@ -6,6 +6,12 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 
 > Personal, unofficial project. Not affiliated with SekaiPop, SEGA or Colorful Palette. No game art or music is included.
 
+![Window list with four sample windows](docs/window-list.png)
+
+<img src="docs/devices.png" width="420" alt="Device panel with a sample USB drive and phone">
+
+*Sample windows and devices.*
+
 ## What you get
 
 - **Window list**: Alt+Tab shows every window with a preview, across workspaces. A quick tap switches straight to the last window. Resting the pointer in the top-left corner opens it too.
