@@ -23,6 +23,7 @@ ok "installs" inst
 for p in sekai-devices sekai-sound sekai-swipe sekai-tabs-run; do ok "$p is runnable" test -x "$HOME/.local/bin/$p"; done
 ok "window list in place" test -s "$HOME/.config/quickshell/sekai-tabs/shell.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/Devices.qml"
 ok "menu entry uses the full path" grep -qxF "Exec=\"$HOME/.local/bin/sekai-devices\" panel" "$HOME/.local/share/applications/sekai-devices.desktop"
+for p in plugin.json Bar.qml Popup.qml Service.qml DeviceState.qml DeviceList.qml; do ok "bar entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-devices/$p"; done
 ok "my own binds are kept" grep -qx 'hl.bind("X", 1)' "$C/keybinds.lua"
 ok "every sound made" test "$(find "$HOME/.local/share/sekai-sounds" -name '*.wav' | wc -l)" = 11
 echo own > "$HOME/.local/share/sekai-sounds/open.wav"
@@ -40,6 +41,7 @@ ok "refuses an unknown sound" not "$S" mute nothing
 ok "uninstalls" inst uninstall
 ok "scripts are gone" test ! -e "$S"
 ok "menu entry is gone" test ! -e "$HOME/.local/share/applications/sekai-devices.desktop"
+ok "bar entry is gone" test ! -e "$HOME/.config/sekaipop/plugins/sekai-devices"
 ok "own binds unchanged" cmp "$T/before" "$C/keybinds.lua"
 ok "sounds stay" test -s "$HOME/.local/share/sekai-sounds/open.wav"
 echo 'hl.dsp.global("sekai-tabs:next")' >> "$C/keybinds.lua"

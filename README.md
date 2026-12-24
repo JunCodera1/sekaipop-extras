@@ -41,6 +41,7 @@ This adds a udev rule that lets the person signed in at the computer read the to
 | Alt+Tab, Alt+Shift+Tab | Window list, forwards or backwards; let go of Alt to switch |
 | Arrows, Enter, Esc | Move, choose or close when the list was opened from the corner |
 | Ctrl+Super+D | Device panel, also in the application menu as "Devices" |
+| USB sign in the top bar | The same devices in a card under the bar |
 | Ctrl+Super+M | All sounds on or off |
 
 ## Drives and phones
@@ -65,7 +66,8 @@ sekai-sound mute close          # or: unmute close
 ## Files it adds
 
 - `~/.local/bin/`: `sekai-devices`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
-- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`
+- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`, `DeviceState.qml`, `DeviceList.qml`
+- `~/.config/sekaipop/plugins/sekai-devices/`: the bar entry. Show, hide or move it in Settings > Bar > Modules
 - `~/.local/share/applications/sekai-devices.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, and one line in `custom/keybinds.lua` that loads it
 - `~/.local/share/sekai-sounds/` (kept when you uninstall)

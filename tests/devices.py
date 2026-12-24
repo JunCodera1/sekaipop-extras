@@ -36,6 +36,7 @@ def world(d, fstab="", stuck=()):
             for n in dev.tree(d):
                 if n["path"] == cmd[3]: n["mountpoints"] = [None]
         return 0, ""
+    dev.LEAVING = "/dev/null"
     dev.run, dev.blocks, dev.read, dev.users_of = run, lambda: [d], lambda path: fstab, lambda points: ["editor"]
 
 world(disk("/dev/sdb", part("/dev/sdb1", at="/run/media/me/A"), part("/dev/sdb2", at="/run/media/me/B")))

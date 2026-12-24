@@ -88,7 +88,15 @@ def language():
     chosen = read(os.path.expanduser("~/.config/sekai-extras/lang"))
     return (chosen or os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en")[:2]
 
-def state(): return dict(lang=language(), drives=all_drives(), phones=phones())
+# Drives being ejected, for every panel that is watching: their going away is no surprise.
+LEAVING = os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid()) + "/sekai-devices-leaving"
+def leaving():
+    try: return read(LEAVING).split("\n") if time.time() - os.path.getmtime(LEAVING) < 60 else []
+    except OSError: return []
+def mark(path):
+    with open(LEAVING, "w") as f: f.write(path)
+
+def state(): return dict(lang=language(), drives=all_drives(), phones=phones(), leaving=leaving())
 
 def watch():
     """Ends when standard input closes, so it never outlives the panel. Any input asks for a fresh look."""
@@ -141,17 +149,19 @@ def eject(path):
     if not drive: return "gone"
     if drive["fixed"]: return "fixed"
     nodes = list(tree(next(d for d in known if d["path"] == path)))
+    mark(path)
     for n in reversed(nodes):                                   # insides first
         for _ in mounts(n):
             code, text = run("udisksctl", "unmount", "-b", n["path"], "--no-user-interaction")   # waits until all is written
-            if code: print(text.strip(), file=sys.stderr); return "busy", users_of(mounts(n))
+            if code: print(text.strip(), file=sys.stderr); mark(""); return "busy", users_of(mounts(n))
         if n.get("fstype") == "crypto_LUKS" and n.get("children"):
             code, text = run("udisksctl", "lock", "-b", n["path"], "--no-user-interaction")
-            if code: return "busy", []
+            if code: mark(""); return "busy", []
     left = next((d for d in blocks() if d["path"] == path), None)
-    if left and any(mounts(n) for n in tree(left)): return "busy", []
+    if left and any(mounts(n) for n in tree(left)): mark(""); return "busy", []
     if left and left.get("tran") == "usb" and not left.get("rm"):   # leave sticks and card readers powered: other cards may be in use
         run("udisksctl", "power-off", "-b", path, "--no-user-interaction", timeout=30)
+    mark(path)                                                  # again: writing the last data may have taken long
 
 def find_phone(which): return next((p for p in phones() if p["id"] == which), None)
 

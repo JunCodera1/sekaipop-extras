@@ -41,6 +41,7 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 | Alt+Tab, Alt+Shift+Tab | Danh sách cửa sổ, tới hoặc lùi; thả Alt để chuyển |
 | Mũi tên, Enter, Esc | Di chuyển, chọn, đóng khi mở danh sách từ góc màn hình |
 | Ctrl+Super+D | Bảng thiết bị, cũng có trong menu ứng dụng với tên "Thiết bị" |
+| Nút USB trên thanh trên | Các thiết bị đó, trong thẻ thả xuống dưới thanh |
 | Ctrl+Super+M | Bật/tắt toàn bộ âm thanh |
 
 ## Ổ đĩa và điện thoại
@@ -65,7 +66,8 @@ sekai-sound mute close          # hoặc: unmute close
 ## Các file được thêm
 
 - `~/.local/bin/`: `sekai-devices`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
-- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`
+- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`, `DeviceState.qml`, `DeviceList.qml`
+- `~/.config/sekaipop/plugins/sekai-devices/`: nút trên thanh. Hiện, ẩn hoặc đổi chỗ trong Settings > Bar > Modules
 - `~/.local/share/applications/sekai-devices.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, và một dòng trong `custom/keybinds.lua` để nạp nó
 - `~/.local/share/sekai-sounds/` (giữ lại khi gỡ)

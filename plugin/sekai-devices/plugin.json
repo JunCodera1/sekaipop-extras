@@ -1,0 +1,9 @@
+{
+    "id": "sekai-devices",
+    "name": "Devices",
+    "version": "1.0.0",
+    "api": 1,
+    "description": "USB drives, memory cards and Android phones: open, remove safely, browse, mirror.",
+    "icon": "usb",
+    "bar": { "label": "Devices", "icon": "usb" }
+}
