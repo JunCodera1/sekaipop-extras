@@ -233,6 +233,7 @@ class Watcher:
         self.counted = {}       # id -> (time, have, all)
         self.trail = collections.defaultdict(collections.deque)     # id -> (time, launcher bytes, have)
         self.was = {}           # id -> state at the last look
+        self.wrote = {}         # id -> when it was last seen downloading
         self.saved = self.clock = time.monotonic()
         self.awake = None
 
@@ -261,9 +262,14 @@ class Watcher:
                 item["have"], item["all"] = have, full
                 if not os.path.isdir(folder) or not full and not glob.glob(glob.escape(folder) + "/*.exe"):
                     item["state"] = "absent"
-                elif full and have < full * MOSTLY:
+                elif have < full:
                     item["state"] = "partial"
                 self.download(item, helpers, now)
+                if item["state"] == "downloading":
+                    self.wrote[gid] = now
+                elif item["state"] == "partial" and have >= full * MOSTLY:
+                    # nearly all there: the last part of a download, or files the game does without?
+                    item["state"] = "downloading" if helpers and now - self.wrote.get(gid, -1e9) < 90 else "ready"
             elif g.get("steam") and not g["steam"]["ready"]:
                 item["have"], item["all"] = g["steam"]["have"], g["steam"]["all"]
                 item["state"] = "partial"

@@ -9,6 +9,7 @@ Scope {
     id: root
     readonly property color teal: "#00EFDD"
     readonly property color navy: "#4B4A6E"
+    property alias ctl: hub
     property bool open: false
     property string chosen: ""       // by id, so a new order never moves the choice
     readonly property int index: Math.max(0, hub.items.findIndex(g => g.id === chosen))

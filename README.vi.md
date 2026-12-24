@@ -12,6 +12,8 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 
 ![Game Hub với bốn game mẫu](docs/games.png)
 
+![Miyu: bình thường, nhảy, ngủ, nóng](docs/chibi.png)
+
 *Cửa sổ, thiết bị và game trong ảnh là mẫu.*
 
 ## Có gì
@@ -19,6 +21,7 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 - **Danh sách cửa sổ**: Alt+Tab hiện mọi cửa sổ kèm hình xem trước, ở tất cả workspace. Bấm nhanh thì chuyển thẳng về cửa sổ trước đó. Để chuột ở góc trên bên trái cũng mở được.
 - **Bảng thiết bị**: cắm USB, thẻ nhớ hoặc điện thoại Android thì hiện một thẻ nhỏ. Mở ổ, tháo an toàn, xem file hoặc chiếu màn hình điện thoại.
 - **Game Hub**: các game thành thẻ. Mở, đóng, xem tiến độ tải và giờ chơi.
+- **Miyu**, bạn chibi: ngủ khi bạn rời máy, nhảy theo nhạc, đổ mồ hôi khi máy nóng.
 - **Âm thanh** khi đăng nhập, mở/đóng cửa sổ, đổi workspace, có thông báo, chụp màn hình, cắm/rút thiết bị và sạc. Tự im khi đang chơi game hoặc xem toàn màn hình.
 - **Vuốt 3 ngón** (tùy chọn): trái/phải đổi workspace, lên mở danh sách, xuống đóng. Chỉ dành cho Hyprland chạy *bên trong* trình quản lý khác như KWin; chạy trực tiếp thì SekaiPop đã có sẵn cử chỉ.
 
@@ -52,6 +55,7 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 | Ctrl+Super+D | Bảng thiết bị, cũng có trong menu ứng dụng với tên "Thiết bị" |
 | Nút USB trên thanh trên | Các thiết bị đó, trong thẻ thả xuống dưới thanh |
 | Ctrl+Super+G | Game Hub, cũng có trong menu ứng dụng |
+| Ctrl+Super+C | Bật/tắt Miyu |
 | Ctrl+Super+M | Bật/tắt toàn bộ âm thanh |
 
 ## Ổ đĩa và điện thoại
@@ -85,6 +89,18 @@ Ctrl+Super+G hiện các game thành thẻ; nút tay cầm trên thanh trên cù
 
 `exe` là tên file chương trình, dùng để biết game đang chạy. `sekai-games list` in ra các id.
 
+## Miyu
+
+Một bạn nhỏ đứng ở mép dưới màn hình. Bấm để xoa đầu, kéo thì bạn ấy chạy theo, chuột phải để cho đi nghỉ, Ctrl+Super+C để gọi lại.
+
+- Nhảy khi có nhạc, ngủ khi bạn rời máy 3 phút (15 phút nếu có nhạc), đổ mồ hôi khi CPU tới 90 °C, đói khi pin dưới 15%.
+- Nhảy lên reo mừng khi một game tải xong.
+- Tự ẩn khi có cửa sổ toàn màn hình, và chỉ đổi hình vài lần mỗi giây: khoảng 0,2% một nhân CPU lúc đứng yên, 1% lúc nhảy.
+
+**Hình vẽ**: Miyu Codex Pet của Ryu JaeHyun, lấy từ [codex-chibi-girl-pets](https://github.com/springtiger07/codex-chibi-girl-pets), giữ nguyên bản, giấy phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Giấy phép MIT của kho này không áp dụng cho hình.
+
+Đổi nhân vật: bộ đó còn mười một bạn nữa. Lưu `spritesheet.webp` của bạn đó vào `~/.config/sekai-extras/chibi/` rồi đăng nhập lại. Hoặc dùng ảnh lẻ tên `calm`, `sleep`, `dance`, `hot`, `hungry`, `happy`, `wave` (png, gif, webp, jpg hoặc svg), bắt buộc có `calm`. Cỡ: `size` trong `~/.config/sekai-extras/chibi.json`.
+
 ## Âm thanh
 
 Âm thanh mặc định được tạo ngay trên máy bạn bằng [tools/make-sounds.py](tools/make-sounds.py).
@@ -98,7 +114,7 @@ sekai-sound mute close          # hoặc: unmute close
 ## Các file được thêm
 
 - `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
-- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`, `DeviceState.qml`, `DeviceList.qml`
+- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`, `DeviceState.qml`, `DeviceList.qml`, `Games.qml`, `GameState.qml`, `GameCover.qml`, `Chibi.qml`, `ChibiSprite.qml`, `chibi/`
 - `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`: nút trên thanh. Hiện, ẩn hoặc đổi chỗ trong Settings > Bar > Modules
 - `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, và một dòng trong `custom/keybinds.lua` để nạp nó
@@ -113,4 +129,4 @@ Kiểm tra: `tests/run.sh`
 
 ## Giấy phép
 
-[MIT](LICENSE)
+[MIT](LICENSE) cho phần mã; hình Miyu theo CC BY 4.0, xem ở trên

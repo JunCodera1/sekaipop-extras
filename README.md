@@ -12,6 +12,8 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 
 ![Game hub with four sample games](docs/games.png)
 
+![Miyu: calm, dancing, asleep, too hot](docs/chibi.png)
+
 *Sample windows, devices and games.*
 
 ## What you get
@@ -19,6 +21,7 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 - **Window list**: Alt+Tab shows every window with a preview, across workspaces. A quick tap switches straight to the last window. Resting the pointer in the top-left corner opens it too.
 - **Device panel**: plugging in a USB drive, memory card or Android phone shows a small card. Open a drive, remove it safely, browse a phone's files or mirror its screen.
 - **Game hub**: your games as cards. Play, close, see download progress and time played.
+- **Miyu**, a chibi friend: sleeps when you leave, dances to your music, sweats when the laptop is hot.
 - **Sound effects** for login, windows, workspaces, notifications, screenshots, devices and the charger. They stay silent while a game or full-screen window is in front.
 - **Three-finger swipes** (optional): left/right changes workspace, up opens the window list, down closes it. Only for Hyprland running *inside* another compositor such as KWin; on its own, SekaiPop already has gestures.
 
@@ -52,6 +55,7 @@ This adds a udev rule that lets the person signed in at the computer read the to
 | Ctrl+Super+D | Device panel, also in the application menu as "Devices" |
 | USB sign in the top bar | The same devices in a card under the bar |
 | Ctrl+Super+G | Game hub, also in the application menu |
+| Ctrl+Super+C | Miyu on or off |
 | Ctrl+Super+M | All sounds on or off |
 
 ## Drives and phones
@@ -85,6 +89,18 @@ Your own picture: `~/.config/sekai-extras/covers/ID.png` (or jpg, webp). Your ow
 
 `exe` is the program's file name, used to see that it is running. `sekai-games list` prints the ids.
 
+## Miyu
+
+A small friend at the bottom of the screen. Click to pat, drag and she runs along, right-click to send her away, Ctrl+Super+C to call her back.
+
+- Dances while music plays, sleeps after 3 minutes without you (15 with music), sweats when the processor reaches 90 °C, gets hungry below 15% battery.
+- Jumps for joy when a game has finished downloading.
+- Hidden behind full-screen windows, and changes picture only a few times a second: about 0.2% of one processor core when calm, 1% when dancing.
+
+**Artwork**: Miyu Codex Pet by Ryu JaeHyun, from [codex-chibi-girl-pets](https://github.com/springtiger07/codex-chibi-girl-pets), unchanged, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The MIT license here does not cover it.
+
+Another character: that collection has eleven more. Save one's `spritesheet.webp` in `~/.config/sekai-extras/chibi/`, then log out and in. Or use single pictures named `calm`, `sleep`, `dance`, `hot`, `hungry`, `happy`, `wave` (png, gif, webp, jpg or svg); `calm` is needed. Size: `size` in `~/.config/sekai-extras/chibi.json`.
+
 ## Sounds
 
 The default sounds are generated on your computer by [tools/make-sounds.py](tools/make-sounds.py).
@@ -98,7 +114,7 @@ sekai-sound mute close          # or: unmute close
 ## Files it adds
 
 - `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
-- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`, `DeviceState.qml`, `DeviceList.qml`
+- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`, `DeviceState.qml`, `DeviceList.qml`, `Games.qml`, `GameState.qml`, `GameCover.qml`, `Chibi.qml`, `ChibiSprite.qml`, `chibi/`
 - `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`: the bar entry. Show, hide or move it in Settings > Bar > Modules
 - `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, and one line in `custom/keybinds.lua` that loads it
@@ -113,4 +129,4 @@ Tests: `tests/run.sh`
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) for the code; Miyu's artwork is CC BY 4.0, see above

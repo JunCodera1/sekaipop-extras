@@ -26,6 +26,7 @@ ok "menu entry uses the full path" grep -qxF "Exec=\"$HOME/.local/bin/sekai-devi
 for p in plugin.json Bar.qml Popup.qml Service.qml DeviceState.qml DeviceList.qml; do ok "bar entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-devices/$p"; done
 for p in plugin.json Bar.qml Popup.qml Service.qml GameState.qml GameCover.qml; do ok "games entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-games/$p"; done
 ok "games menu entry uses the full path" grep -qxF "Exec=\"$HOME/.local/bin/sekai-games\" panel" "$HOME/.local/share/applications/sekai-games.desktop"
+ok "Miyu is there, unchanged, with her credits" sh -c "cd \"$HOME/.config/quickshell/sekai-tabs/chibi\" && test -s CREDITS.md && echo bec59029a3da3efdb9ba4eaefdf71c6590caf2cf182af5578a148bc63d1fd1ce  miyu.webp | sha256sum -c"
 ok "my own binds are kept" grep -qx 'hl.bind("X", 1)' "$C/keybinds.lua"
 ok "every sound made" test "$(find "$HOME/.local/share/sekai-sounds" -name '*.wav' | wc -l)" = 11
 echo own > "$HOME/.local/share/sekai-sounds/open.wav"
@@ -45,6 +46,7 @@ ok "scripts are gone" test ! -e "$S"
 ok "menu entry is gone" test ! -e "$HOME/.local/share/applications/sekai-devices.desktop"
 ok "bar entry is gone" test ! -e "$HOME/.config/sekaipop/plugins/sekai-devices"
 ok "games entries are gone" test ! -e "$HOME/.config/sekaipop/plugins/sekai-games" -a ! -e "$HOME/.local/share/applications/sekai-games.desktop"
+ok "window list is gone" test ! -e "$HOME/.config/quickshell/sekai-tabs"
 ok "own binds unchanged" cmp "$T/before" "$C/keybinds.lua"
 ok "sounds stay" test -s "$HOME/.local/share/sekai-sounds/open.wav"
 echo 'hl.dsp.global("sekai-tabs:next")' >> "$C/keybinds.lua"

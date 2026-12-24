@@ -10,7 +10,8 @@ SOUNDS=$HOME/.local/share/sekai-sounds
 MENU=$HOME/.local/share/applications
 RULE=/etc/udev/rules.d/70-sekai-touchpad.rules
 LINE='pcall(require, "custom.sekai-extras") -- added by sekaipop-extras'
-QML=(DeviceState.qml DeviceList.qml Devices.qml GameState.qml GameCover.qml Games.qml shell.qml)
+QML=(DeviceState.qml DeviceList.qml Devices.qml GameState.qml GameCover.qml Games.qml ChibiSprite.qml Chibi.qml shell.qml)
+ART=(miyu.webp CREDITS.md)                               # the character and who made her
 ENTRIES=(sekai-devices sekai-games)                      # in the bar and in the application menu
 declare -A SHARED=([sekai-devices]="DeviceState.qml DeviceList.qml" [sekai-games]="GameState.qml GameCover.qml")   # a bar entry needs its own copy of these
 ENTRY=(plugin.json Service.qml Bar.qml Popup.qml)
@@ -51,6 +52,7 @@ do_install() {
   local id file; local -A new=()
   for id in "${ENTRIES[@]}"; do if [ ! -e "$PLUGINS/$id/plugin.json" ]; then new[$id]=1; fi; done
   for name in "${SCRIPTS[@]}"; do put 755 "$HERE/bin/$name" "$BIN/$name"; done
+  for name in "${ART[@]}"; do put 644 "$HERE/quickshell/sekai-tabs/chibi/$name" "$QS/chibi/$name"; done
   for name in "${QML[@]}"; do put 644 "$HERE/quickshell/sekai-tabs/$name" "$QS/$name"; done
   for id in "${ENTRIES[@]}"; do
     for name in ${SHARED[$id]}; do put 644 "$HERE/quickshell/sekai-tabs/$name" "$PLUGINS/$id/$name"; done
@@ -90,13 +92,14 @@ do_uninstall() {
   fi
   rm -f "${CUSTOM:?}/sekai-extras.lua"
   for name in "${QML[@]}"; do rm -f "${QS:?}/${name:?}"; done
+  for name in "${ART[@]}"; do rm -f "${QS:?}/chibi/${name:?}"; done
   for id in "${ENTRIES[@]}"; do
     for name in ${SHARED[$id]} "${ENTRY[@]}"; do rm -f "${PLUGINS:?}/${id:?}/${name:?}"; done
     rmdir "${PLUGINS:?}/${id:?}" 2>/dev/null || true
     rm -f "${MENU:?}/${id:?}.desktop"
   done
   for name in "${SCRIPTS[@]}"; do rm -f "${BIN:?}/${name:?}"; done
-  rmdir "${QS:?}" 2>/dev/null || true
+  rmdir "${QS:?}/chibi" "${QS:?}" 2>/dev/null || true
   echo "Removed. Log out and back in to finish. Sounds are still in $SOUNDS, time played in ~/.local/state/sekai-extras."
   if [ -e "$RULE" ]; then echo "Swipes are still allowed: sudo ./install.sh swipe off"; fi
 }

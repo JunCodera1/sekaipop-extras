@@ -83,8 +83,16 @@ try:
     write(games + "/G/b", "x" * 100); hub.TICK = 3
     for _ in range(2): bytes_out[0] += 50_000_000; g = look(12)["genshin"]
     assert g["state"] == "downloading" and g["have"] == 200 and g["speed"] >= 1 and g["left"] > 0, g
-    for n in "cd": write(f"{games}/G/{n}", "x" * 100)
+    # the last few percent are still a download, not "ready"
+    write(games + "/G/pkg_version", "".join(json.dumps({"remoteName": n, "fileSize": s}) + "\n" for n, s in (("a", 100), ("b", 100), ("c", 1800), ("d", 40))))
+    write(games + "/G/c", "x" * 1800)
+    for _ in range(2): bytes_out[0] += 50_000_000; g = look(12)["genshin"]
+    assert g["state"] == "downloading" and not sent, g
+    assert look(12)["genshin"]["state"] == "downloading" and not sent   # nor is a short pause
+    write(games + "/G/d", "x" * 40)
     assert look(12)["genshin"]["state"] == "ready" and len(sent) == 1, sent
+    os.unlink(games + "/G/d")                                       # a game that lives without a file is ready, launcher open or not
+    look(100); assert look(12)["genshin"]["state"] == "ready"
     # a look that fails is skipped, not fatal
     looks = []
     def shaky():

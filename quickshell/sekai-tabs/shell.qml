@@ -44,7 +44,8 @@ ShellRoot {
     function released() { if (open && !sticky) commit() }
 
     Devices {}
-    Games {}
+    Games { id: gameHub }
+    Chibi { games: gameHub.ctl }
 
     Timer { id: showLater; interval: 130; onTriggered: if (root.open) root.shown = true }
 
