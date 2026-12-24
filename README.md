@@ -40,7 +40,7 @@ This adds a udev rule that lets the person signed in at the computer read the to
 |---|---|
 | Alt+Tab, Alt+Shift+Tab | Window list, forwards or backwards; let go of Alt to switch |
 | Arrows, Enter, Esc | Move, choose or close when the list was opened from the corner |
-| Ctrl+Super+D | Device panel |
+| Ctrl+Super+D | Device panel, also in the application menu as "Devices" |
 | Ctrl+Super+M | All sounds on or off |
 
 ## Drives and phones
@@ -66,6 +66,7 @@ sekai-sound mute close          # or: unmute close
 
 - `~/.local/bin/`: `sekai-devices`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
 - `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`
+- `~/.local/share/applications/sekai-devices.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, and one line in `custom/keybinds.lua` that loads it
 - `~/.local/share/sekai-sounds/` (kept when you uninstall)
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, only with `swipe on`

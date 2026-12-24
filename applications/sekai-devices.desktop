@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Devices
+Name[vi]=Thiết bị
+Comment=USB drives, memory cards and phones
+Comment[vi]=Ổ USB, thẻ nhớ và điện thoại
+Exec=sekai-devices panel
+Icon=drive-removable-media-usb
+Categories=System;
+Keywords=usb;drive;eject;phone;android;o cung;dien thoai;
+OnlyShowIn=Hyprland;

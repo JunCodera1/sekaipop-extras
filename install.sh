@@ -6,6 +6,7 @@ BIN=${HOME:?}/.local/bin
 QS=${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/sekai-tabs
 CUSTOM=${XDG_CONFIG_HOME:-$HOME/.config}/hypr/custom
 SOUNDS=$HOME/.local/share/sekai-sounds
+MENU=$HOME/.local/share/applications
 RULE=/etc/udev/rules.d/70-sekai-touchpad.rules
 LINE='pcall(require, "custom.sekai-extras") -- added by sekaipop-extras'
 SCRIPTS=(sekai-devices sekai-sound sekai-swipe sekai-tabs-run)
@@ -45,6 +46,12 @@ do_install() {
   for name in "${SCRIPTS[@]}"; do put 755 "$HERE/bin/$name" "$BIN/$name"; done
   for name in Devices.qml shell.qml; do put 644 "$HERE/quickshell/sekai-tabs/$name" "$QS/$name"; done
   python3 -I "$HERE/tools/make-sounds.py" "$SOUNDS"
+  # the full path, because ~/.local/bin is not on every PATH
+  mkdir -p "$MENU"
+  while IFS= read -r line; do
+    if [ "$line" = "Exec=sekai-devices panel" ]; then line="Exec=\"$BIN/sekai-devices\" panel"; fi
+    printf '%s\n' "$line"
+  done < "$HERE/applications/sekai-devices.desktop" > "$MENU/sekai-devices.desktop"
   put 644 "$HERE/hypr/sekai-extras.lua" "$CUSTOM/sekai-extras.lua"
   if ! grep -qsF "$LINE" "$keys"; then
     # start on a new line even if the file does not end with one
@@ -62,6 +69,7 @@ do_uninstall() {
     printf '%s\n' "$rest" > "$keys"                 # keeps the file itself, which may be a link
   fi
   rm -f "${CUSTOM:?}/sekai-extras.lua" "${QS:?}/shell.qml" "${QS:?}/Devices.qml"
+  rm -f "${MENU:?}/sekai-devices.desktop"
   for name in "${SCRIPTS[@]}"; do rm -f "${BIN:?}/${name:?}"; done
   rmdir "${QS:?}" 2>/dev/null || true
   echo "Removed. Log out and back in to finish. Sounds are still in $SOUNDS."

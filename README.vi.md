@@ -40,7 +40,7 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 |---|---|
 | Alt+Tab, Alt+Shift+Tab | Danh sách cửa sổ, tới hoặc lùi; thả Alt để chuyển |
 | Mũi tên, Enter, Esc | Di chuyển, chọn, đóng khi mở danh sách từ góc màn hình |
-| Ctrl+Super+D | Bảng thiết bị |
+| Ctrl+Super+D | Bảng thiết bị, cũng có trong menu ứng dụng với tên "Thiết bị" |
 | Ctrl+Super+M | Bật/tắt toàn bộ âm thanh |
 
 ## Ổ đĩa và điện thoại
@@ -66,6 +66,7 @@ sekai-sound mute close          # hoặc: unmute close
 
 - `~/.local/bin/`: `sekai-devices`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
 - `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`
+- `~/.local/share/applications/sekai-devices.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, và một dòng trong `custom/keybinds.lua` để nạp nó
 - `~/.local/share/sekai-sounds/` (giữ lại khi gỡ)
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, chỉ khi `swipe on`

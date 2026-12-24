@@ -2,6 +2,7 @@
 """USB drives, memory cards and Android phones, for the SekaiPop device panel.
   sekai-devices watch            print the devices as JSON, again after every change
   sekai-devices list             print them once
+  sekai-devices panel            open or close the panel
   sekai-devices open <volume>    mount a volume if needed and show its files
   sekai-devices eject <drive>    unmount everything on a drive and switch it off
   sekai-devices files <phone>    show a phone's files
@@ -179,6 +180,7 @@ def main(args):
     actions = dict(open=open_volume, eject=eject, files=files, mirror=mirror)
     if args == ["watch"]: watch()
     elif args == ["list"]: print(json.dumps(state(), indent=1))
+    elif args == ["panel"]: return run("qs", "-c", "sekai-tabs", "ipc", "call", "devices", "toggle", timeout=10)[0]
     elif len(args) == 2 and args[0] in actions:
         answer = actions[args[0]](args[1])
         code, who = answer if isinstance(answer, tuple) else (answer, [])
