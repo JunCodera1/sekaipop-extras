@@ -44,6 +44,7 @@ ShellRoot {
     function released() { if (open && !sticky) commit() }
 
     Devices {}
+    Games {}
 
     Timer { id: showLater; interval: 130; onTriggered: if (root.open) root.shown = true }
 

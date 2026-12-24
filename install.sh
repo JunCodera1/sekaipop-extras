@@ -5,15 +5,16 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 BIN=${HOME:?}/.local/bin
 QS=${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/sekai-tabs
 CUSTOM=${XDG_CONFIG_HOME:-$HOME/.config}/hypr/custom
-PLUGIN=${XDG_CONFIG_HOME:-$HOME/.config}/sekaipop/plugins/sekai-devices
+PLUGINS=${XDG_CONFIG_HOME:-$HOME/.config}/sekaipop/plugins
 SOUNDS=$HOME/.local/share/sekai-sounds
 MENU=$HOME/.local/share/applications
 RULE=/etc/udev/rules.d/70-sekai-touchpad.rules
 LINE='pcall(require, "custom.sekai-extras") -- added by sekaipop-extras'
-QML=(DeviceState.qml DeviceList.qml Devices.qml shell.qml)
-SHARED=(DeviceState.qml DeviceList.qml)                  # the bar entry needs its own copy of these
+QML=(DeviceState.qml DeviceList.qml Devices.qml GameState.qml GameCover.qml Games.qml shell.qml)
+ENTRIES=(sekai-devices sekai-games)                      # in the bar and in the application menu
+declare -A SHARED=([sekai-devices]="DeviceState.qml DeviceList.qml" [sekai-games]="GameState.qml GameCover.qml")   # a bar entry needs its own copy of these
 ENTRY=(plugin.json Service.qml Bar.qml Popup.qml)
-SCRIPTS=(sekai-devices sekai-sound sekai-swipe sekai-tabs-run)
+SCRIPTS=(sekai-devices sekai-games sekai-sound sekai-swipe sekai-tabs-run)
 
 die() { echo "Error: $*" >&2; exit 1; }
 
@@ -30,7 +31,7 @@ T
 
 check() {
   local missing=0 tool
-  for tool in hyprctl qs python3 pw-play dbus-monitor notify-send flock lsblk udisksctl udevadm; do
+  for tool in hyprctl qs python3 pw-play dbus-monitor notify-send flock lsblk udisksctl udevadm systemd-inhibit; do
     if command -v "$tool" >/dev/null; then echo "ok       $tool"; else echo "missing  $tool"; missing=1; fi
   done
   return "$missing"
@@ -47,18 +48,24 @@ do_install() {
   if [ -f "$keys" ] && grep -q 'sekai-tabs:' "$keys"; then
     die "$keys already binds the window list; remove those lines first, or every key would act twice"
   fi
-  local new=1; if [ -e "$PLUGIN/plugin.json" ]; then new=0; fi
+  local id file; local -A new=()
+  for id in "${ENTRIES[@]}"; do if [ ! -e "$PLUGINS/$id/plugin.json" ]; then new[$id]=1; fi; done
   for name in "${SCRIPTS[@]}"; do put 755 "$HERE/bin/$name" "$BIN/$name"; done
   for name in "${QML[@]}"; do put 644 "$HERE/quickshell/sekai-tabs/$name" "$QS/$name"; done
-  for name in "${SHARED[@]}"; do put 644 "$HERE/quickshell/sekai-tabs/$name" "$PLUGIN/$name"; done
-  for name in "${ENTRY[@]}"; do put 644 "$HERE/plugin/sekai-devices/$name" "$PLUGIN/$name"; done
+  for id in "${ENTRIES[@]}"; do
+    for name in ${SHARED[$id]}; do put 644 "$HERE/quickshell/sekai-tabs/$name" "$PLUGINS/$id/$name"; done
+    for name in "${ENTRY[@]}"; do put 644 "$HERE/plugin/$id/$name" "$PLUGINS/$id/$name"; done
+  done
   python3 -I "$HERE/tools/make-sounds.py" "$SOUNDS"
   # the full path, because ~/.local/bin is not on every PATH
   mkdir -p "$MENU"
-  while IFS= read -r line; do
-    if [ "$line" = "Exec=sekai-devices panel" ]; then line="Exec=\"$BIN/sekai-devices\" panel"; fi
-    printf '%s\n' "$line"
-  done < "$HERE/applications/sekai-devices.desktop" > "$MENU/sekai-devices.desktop"
+  for id in "${ENTRIES[@]}"; do
+    file=$id.desktop
+    while IFS= read -r line; do
+      if [ "$line" = "Exec=$id panel" ]; then line="Exec=\"$BIN/$id\" panel"; fi
+      printf '%s\n' "$line"
+    done < "$HERE/applications/$file" > "$MENU/$file"
+  done
   put 644 "$HERE/hypr/sekai-extras.lua" "$CUSTOM/sekai-extras.lua"
   if ! grep -qsF "$LINE" "$keys"; then
     # start on a new line even if the file does not end with one
@@ -67,26 +74,30 @@ do_install() {
   fi
   if qs -c sekaipop ipc call plugins reload >/dev/null 2>&1; then
     # only the first time: an update must not bring back an entry you switched off
-    if [ "$new" = 1 ]; then sleep 1; qs -c sekaipop ipc call plugins bar sekai-devices on >/dev/null 2>&1 || true; fi
+    if [ "${#new[@]}" -gt 0 ]; then sleep 1; fi
+    for id in "${!new[@]}"; do qs -c sekaipop ipc call plugins bar "$id" on >/dev/null 2>&1 || true; done
   fi
-  echo "Bar entry: show, hide or move it in Settings > Bar > Modules (Devices)."
+  echo "Bar entries: show, hide or move them in Settings > Bar > Modules (Devices, Games)."
   echo "Installed. Log out and back in to start everything."
 }
 
 do_uninstall() {
   [ "$(id -u)" != 0 ] || die "run this as yourself, not with sudo"
-  local keys=$CUSTOM/keybinds.lua name rest
+  local keys=$CUSTOM/keybinds.lua name rest id
   if grep -qsF "$LINE" "$keys"; then
     rest=$(grep -vF "$LINE" "$keys" || true)        # nothing left is fine
     printf '%s\n' "$rest" > "$keys"                 # keeps the file itself, which may be a link
   fi
   rm -f "${CUSTOM:?}/sekai-extras.lua"
   for name in "${QML[@]}"; do rm -f "${QS:?}/${name:?}"; done
-  for name in "${SHARED[@]}" "${ENTRY[@]}"; do rm -f "${PLUGIN:?}/${name:?}"; done
-  rm -f "${MENU:?}/sekai-devices.desktop"
+  for id in "${ENTRIES[@]}"; do
+    for name in ${SHARED[$id]} "${ENTRY[@]}"; do rm -f "${PLUGINS:?}/${id:?}/${name:?}"; done
+    rmdir "${PLUGINS:?}/${id:?}" 2>/dev/null || true
+    rm -f "${MENU:?}/${id:?}.desktop"
+  done
   for name in "${SCRIPTS[@]}"; do rm -f "${BIN:?}/${name:?}"; done
-  rmdir "${QS:?}" "${PLUGIN:?}" 2>/dev/null || true
-  echo "Removed. Log out and back in to finish. Sounds are still in $SOUNDS."
+  rmdir "${QS:?}" 2>/dev/null || true
+  echo "Removed. Log out and back in to finish. Sounds are still in $SOUNDS, time played in ~/.local/state/sekai-extras."
   if [ -e "$RULE" ]; then echo "Swipes are still allowed: sudo ./install.sh swipe off"; fi
 }
 

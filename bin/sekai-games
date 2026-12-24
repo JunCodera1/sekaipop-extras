@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""Games for the SekaiPop game hub: what is installed, playing or downloading, and time played.
+
+  sekai-games daemon       watch the games, count time played, keep the computer awake (started at login)
+  sekai-games list         print the current state once, as JSON
+  sekai-games play ID      start a game, or show its window if it is already open
+  sekai-games stop ID      close a game that is running
+  sekai-games panel        open or close the hub
+
+Finds Steam games, An Anime Game Launcher, Sleepy Launcher and rok-linux by itself. Add others, or
+change these, in ~/.config/sekai-extras/games.json (see README). Covers: ~/.config/sekai-extras/covers/ID.png
+"""
+import collections, fcntl, glob, json, os, re, shlex, signal, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config", "sekai-extras")
+DATA = os.environ.get("XDG_DATA_HOME") or HOME + "/.local/share"
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state", "sekai-extras")
+RUN = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+OUT = os.path.join(RUN, "sekai-games.json")
+TIMES = os.path.join(STATE, "playtime.json")
+STEAM = os.environ.get("SEKAI_STEAM") or DATA + "/Steam"
+FSTAB = os.environ.get("SEKAI_FSTAB") or "/etc/fstab"
+TICK = 3            # seconds between looks at the running programs
+COUNT_EVERY = 10    # seconds between counts of downloaded files, while a launcher is open
+MOSTLY = 0.95       # a game with this much of its files is left to its launcher to judge
+
+
+def read(path, default=""):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return default
+
+
+def load(path, default):
+    try:
+        return json.loads(read(path))
+    except ValueError:
+        return default
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    new = f"{path}.{os.getpid()}"
+    with open(new, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(new, path)
+
+
+def lang():
+    word = read(CONFIG + "/lang").strip() or os.environ.get("LANG", "")
+    return "vi" if word.startswith("vi") else "en"
+
+
+# ---- which games there are -------------------------------------------------------------------------
+
+def launcher_game(gid, name, folder, program, exe):
+    """A game installed by one of the launcher.moe launchers."""
+    cfg = load(f"{DATA}/{folder}/config.json", None)
+    if not isinstance(cfg, dict):
+        return None
+    edition = str(cfg.get("launcher", {}).get("edition", "Global")).lower()
+    paths = cfg.get("game", {}).get("path")
+    path = (paths.get(edition) or paths.get("global")) if isinstance(paths, dict) else paths
+    if not path:
+        return None
+    return {"id": gid, "name": name, "folder": path, "exe": [exe], "run": [program],      # its window, not --run-game: updates and settings are there
+            "launcher": program, "cover": f"{DATA}/{folder}/background"}
+
+
+def rok_game():
+    for line in read(DATA + "/applications/rise-of-kingdoms.desktop").splitlines():
+        if line.startswith("Exec="):
+            try:
+                run = shlex.split(line[5:])
+            except ValueError:
+                return None
+            if run and os.access(run[0], os.X_OK):
+                return {"id": "rok", "name": "Rise of Kingdoms", "exe": ["MASS.exe"], "run": run, "stop": [run[0], "stop"]}
+    return None
+
+
+def vdf(text):
+    """The first value of every key in one of Steam's text files (enough for a manifest)."""
+    found = {}
+    for key, value in re.findall(r'"([^"]+)"[ \t]+"([^"]*)"', text):
+        found.setdefault(key, value)
+    return found
+
+
+def steam_games():
+    libs = [STEAM] + re.findall(r'"path"\s+"([^"]+)"', read(STEAM + "/steamapps/libraryfolders.vdf"))
+    seen = set()
+    for lib in dict.fromkeys(os.path.realpath(p) for p in libs):
+        for path in sorted(glob.glob(glob.escape(lib) + "/steamapps/appmanifest_*.acf")):
+            m = vdf(read(path)); app = m.get("appid", ""); name = m.get("name", "")
+            if not app.isdigit() or app in seen or re.match(r"(Proton|Steam Linux Runtime|Steamworks)\b", name):
+                continue
+            seen.add(app)
+            art = f"{STEAM}/appcache/librarycache/{app}"
+            cover = next((p for p in (art + "/library_600x900.jpg", art + "/header.jpg") if os.path.exists(p)), "")
+            size = lambda key: int(m[key]) if m.get(key, "").isdigit() else 0
+            ready = bool(size("StateFlags") & 4)
+            yield {"id": "steam-" + app, "name": name.replace("™", "").replace("®", ""), "app": app, "cover": cover,
+                   "run": ["steam", "steam://rungameid/" + app], "last": size("LastPlayed"),
+                   "steam": {"ready": ready, "have": size("BytesDownloaded"), "all": size("BytesToDownload")}}
+
+
+def games():
+    found = [launcher_game("genshin", "Genshin Impact", "anime-game-launcher", "an-anime-game-launcher", "GenshinImpact.exe"),
+             launcher_game("zenless", "Zenless Zone Zero", "sleepy-launcher", "sleepy-launcher", "ZenlessZoneZero.exe"),
+             rok_game(), *steam_games()]
+    table = {g["id"]: g for g in found if g}
+    own = load(CONFIG + "/games.json", [])
+    for g in own if isinstance(own, list) else []:
+        if not isinstance(g, dict) or not re.fullmatch(r"[a-z0-9-]{1,40}", str(g.get("id", ""))):
+            continue
+        if g.get("hide"):
+            table.pop(g["id"], None)
+            continue
+        merged = {**table.get(g["id"], {}), **g}
+        for key in ("run", "stop"):
+            if isinstance(merged.get(key), str):
+                merged[key] = shlex.split(merged[key])
+        if isinstance(merged.get("exe"), str):
+            merged["exe"] = [merged["exe"]]
+        for key in ("folder", "cover"):
+            if merged.get(key):
+                merged[key] = os.path.expanduser(merged[key])
+        if merged.get("run"):
+            merged.setdefault("name", merged["id"])
+            table[merged["id"]] = merged
+    for g in table.values():
+        for kind in ("png", "jpg", "webp"):
+            mine = f"{CONFIG}/covers/{g['id']}.{kind}"
+            if os.path.exists(mine):
+                g["cover"] = mine
+        if g.get("cover") and not os.path.exists(g["cover"]):
+            g["cover"] = ""
+    return table
+
+
+# ---- running programs ------------------------------------------------------------------------------
+
+def programs():
+    """{pid: (parent, [arguments])} of my own programs."""
+    table = {}
+    me = os.getuid()
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.stat("/proc/" + pid).st_uid != me:
+                continue
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                args = f.read().decode("utf-8", "replace").split("\0")
+            with open(f"/proc/{pid}/stat") as f:
+                parent = int(f.read().rpartition(")")[2].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        if args[0]:
+            table[int(pid)] = (parent, args)
+    return table
+
+
+def base(arg):
+    return re.split(r"[\\/]", arg)[-1].lower()
+
+
+def pids_of(game, table):
+    if game.get("app"):         # Steam starts every game below "reaper SteamLaunch AppId=N"
+        mark = "AppId=" + game["app"]
+        found = {p for p, (_, args) in table.items() if base(args[0]) == "reaper" and mark in args}
+        grew = bool(found)
+        while grew:
+            more = {p for p, (parent, _) in table.items() if parent in found} - found
+            grew = bool(more); found |= more
+        return found
+    names = {n.lower() for n in game.get("exe", [])}
+    return {p for p, (_, args) in table.items() if base(args[0]) in names}
+
+
+def launcher_pids(game, table):
+    name = game.get("launcher")
+    return {p for p, (_, args) in table.items() if name and base(args[0]) == name}
+
+
+def written(pids):
+    total = 0
+    for pid in pids:
+        m = re.search(r"^write_bytes: (\d+)", read(f"/proc/{pid}/io"), re.M)
+        total += int(m[1]) if m else 0
+    return total
+
+
+# ---- files on disk ---------------------------------------------------------------------------------
+
+def missing_drive(path):
+    """The mount folder this path needs, if that drive is not mounted now."""
+    for line in read(FSTAB).splitlines():
+        part = line.split()
+        if len(part) < 3 or part[0].startswith("#") or part[1] in ("/", "none", "swap"):
+            continue
+        spot = part[1].replace("\\040", " ")
+        if (path + "/").startswith(spot.rstrip("/") + "/") and not os.path.ismount(spot):
+            return spot
+    return ""
+
+
+def count_files(folder):
+    """(bytes complete, bytes in all) by the game's own list of files; (0, 0) without a list."""
+    have = full = 0
+    for line in read(folder + "/pkg_version").splitlines():
+        try:
+            entry = json.loads(line); size = int(entry["fileSize"]); name = entry["remoteName"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        full += size
+        try:
+            # a file of another size was changed by a later update: it is there
+            if os.stat(os.path.join(folder, name)).st_size > 0:
+                have += size
+        except OSError:
+            pass
+    return have, full
+
+
+# ---- the watcher -----------------------------------------------------------------------------------
+
+class Watcher:
+    def __init__(self):
+        self.times = load(TIMES, {})
+        self.counted = {}       # id -> (time, have, all)
+        self.trail = collections.defaultdict(collections.deque)     # id -> (time, launcher bytes, have)
+        self.was = {}           # id -> state at the last look
+        self.saved = self.clock = time.monotonic()
+        self.awake = None
+
+    def files(self, g, now, busy):
+        old = self.counted.get(g["id"])
+        if not old or old[3] != busy or now - old[0] > (COUNT_EVERY if busy else 600):
+            old = self.counted[g["id"]] = (now, *count_files(g["folder"]), busy)
+        return old[1], old[2]
+
+    def look(self, count=True):
+        now = time.monotonic()
+        # monotonic time stands still while the computer sleeps; a long gap is not play time either
+        passed = min(now - self.clock, TICK * 3); self.clock = now
+        table = programs(); result = []
+        for g in games().values():
+            gid = g["id"]; pids = pids_of(g, table); helpers = launcher_pids(g, table)
+            item = {"id": gid, "name": g["name"], "cover": g.get("cover", ""), "launcher": bool(g.get("launcher")), "state": "ready", "have": 0, "all": 0, "speed": 0, "left": 0, "drive": ""}
+            folder = g.get("folder")
+            if pids:
+                item["state"] = "playing"
+            elif folder and missing_drive(folder):
+                item["state"] = "drive"; item["drive"] = missing_drive(folder)
+                self.counted.pop(gid, None)
+            elif folder:
+                have, full = self.files(g, now, bool(helpers))
+                item["have"], item["all"] = have, full
+                if not os.path.isdir(folder) or not full and not glob.glob(glob.escape(folder) + "/*.exe"):
+                    item["state"] = "absent"
+                elif full and have < full * MOSTLY:
+                    item["state"] = "partial"
+                self.download(item, helpers, now)
+            elif g.get("steam") and not g["steam"]["ready"]:
+                item["have"], item["all"] = g["steam"]["have"], g["steam"]["all"]
+                item["state"] = "partial"
+                self.download(item, {p for p, (_, a) in table.items() if base(a[0]) == "steam"}, now)
+            record = self.times.get(gid, {})
+            if count and pids:
+                record = {"seconds": record.get("seconds", 0) + passed, "last": int(time.time())}
+                self.times[gid] = record
+            item["seconds"] = int(record.get("seconds", 0))
+            item["last"] = max(int(record.get("last", 0)), g.get("last", 0))
+            result.append(item)
+        result.sort(key=lambda i: (-i["last"], i["name"].lower()))
+        return result
+
+    def download(self, item, helpers, now):
+        """Writing for a while means downloading. The speed comes from the files that are complete."""
+        trail = self.trail[item["id"]]
+        if not helpers or item["state"] not in ("partial", "absent"):
+            trail.clear()
+            return
+        trail.append((now, written(helpers), item["have"]))
+        while len(trail) > 2 and now - trail[0][0] > 120:
+            trail.popleft()
+        near = next((t for t in trail if now - t[0] <= 30), trail[0])
+        if now - near[0] >= TICK and trail[-1][1] - near[1] > 100_000 * (now - near[0]):
+            item["state"] = "downloading"
+            grown = trail[-1][2] - trail[0][2]; span = now - trail[0][0]
+            if span >= 30 and grown > 0:
+                item["speed"] = int(grown / span)
+                item["left"] = int((item["all"] - item["have"]) / item["speed"]) if item["speed"] else 0
+
+    def news(self, items):
+        vi = lang() == "vi"
+        for i in items:
+            before = self.was.get(i["id"])
+            if before == "downloading" and i["state"] == "ready":
+                notify(i["name"], "Đã tải xong, chơi được rồi" if vi else "Downloaded and ready to play")
+            # a pause between two files is not the end of a download
+            if i["state"] != "partial" or before != "downloading":
+                self.was[i["id"]] = i["state"]
+
+    def keep_awake(self, wanted):
+        if wanted and (self.awake is None or self.awake.poll() is not None):
+            # tail ends by itself if this program is killed, so the computer can never be kept awake by accident
+            self.awake = subprocess.Popen(["systemd-inhibit", "--what=idle", "--who=Game Hub", "--why=" + wanted, "tail", f"--pid={os.getpid()}", "-f", "/dev/null"],
+                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        elif not wanted and self.awake:
+            try:
+                os.killpg(self.awake.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            self.awake.wait(); self.awake = None
+
+    def flush(self):
+        save(TIMES, self.times); self.saved = time.monotonic()
+
+    def run(self):
+        last = None; quiet = 0
+        while True:
+            try:
+                items = self.look()
+            except Exception as problem:            # one bad look (a drive pulled out, a half-written file) must not end the watch
+                print("sekai-games:", repr(problem), file=sys.stderr)
+                time.sleep(TICK * 3)
+                continue
+            active = [i["name"] for i in items if i["state"] in ("playing", "downloading")]
+            quiet = 0 if active else quiet + 1
+            if active:
+                self.keep_awake("Playing or downloading: " + ", ".join(active))
+            elif quiet > 20:                        # a minute of nothing, not one slow moment
+                self.keep_awake("")
+            self.news(items)
+            state = {"lang": lang(), "awake": self.awake is not None, "games": items}
+            if state != last:
+                save(OUT, state); last = state
+            if self.times and time.monotonic() - self.saved > 60 and active or quiet == 1:
+                self.flush()
+            time.sleep(TICK)
+
+
+def notify(title, text):
+    try:
+        subprocess.Popen(["notify-send", "-a", "Game Hub", "-i", "applications-games", title, text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def daemon():
+    lock = open(os.path.join(RUN, "sekai-games.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0                                    # already running
+    os.set_inheritable(lock.fileno(), False)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    watcher = Watcher()
+    try:
+        watcher.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        watcher.keep_awake(""); watcher.flush()
+        try:
+            os.unlink(OUT)
+        except OSError:
+            pass
+    return 0
+
+
+# ---- actions ---------------------------------------------------------------------------------------
+
+def say(ok, code=""):
+    print(json.dumps({"ok": ok, "code": code}))
+    return 0 if ok else 1
+
+
+def show_window(pids):
+    try:
+        out = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=5).stdout
+        for w in json.loads(out):
+            if w.get("pid") in pids and w.get("mapped"):
+                subprocess.run(["hyprctl", "dispatch", 'hl.dsp.focus({ window = "address:%s" })' % w["address"]], capture_output=True, timeout=5)
+                return True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return False
+
+
+def play(g):
+    table = programs()
+    pids = pids_of(g, table)
+    if pids:
+        return say(True, "shown" if show_window(pids) else "running")
+    if g.get("folder") and missing_drive(g["folder"]):
+        return say(False, "drive")
+    helpers = launcher_pids(g, table)
+    if helpers and show_window(helpers):            # its launcher is open, maybe downloading: do not start another
+        return say(True, "launcher")
+    os.makedirs(STATE, exist_ok=True)
+    try:
+        with open(f"{STATE}/{g['id']}.log", "wb") as log:
+            started = subprocess.Popen(g["run"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=HOME)
+    except OSError:
+        return say(False, "nostart")
+    time.sleep(1.5)
+    return say(False, "nostart") if started.poll() not in (None, 0) else say(True, "started")
+
+
+def stop(g):
+    if not pids_of(g, programs()):
+        return say(False, "notrunning")
+    if g.get("stop"):
+        try:
+            subprocess.run(g["stop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 3)):
+            for pid in pids_of(g, programs()):
+                try:
+                    os.kill(pid, sig)
+                except ProcessLookupError:
+                    pass
+            end = time.monotonic() + wait
+            while time.monotonic() < end and pids_of(g, programs()):
+                time.sleep(0.2)
+            if not pids_of(g, programs()):
+                break
+    return say(not pids_of(g, programs()), "stopped" if not pids_of(g, programs()) else "failed")
+
+
+def main(args):
+    verb = args[0] if args else ""
+    if verb == "daemon":
+        return daemon()
+    if verb == "list":
+        print(json.dumps({"lang": lang(), "awake": False, "games": Watcher().look(count=False)}, ensure_ascii=False, indent=1))
+        return 0
+    if verb == "panel":
+        return subprocess.run(["qs", "-c", "sekai-tabs", "ipc", "call", "games", "toggle"]).returncode
+    if verb in ("play", "stop") and len(args) == 2:
+        g = games().get(args[1])
+        return say(False, "unknown") if not g else (play if verb == "play" else stop)(g)
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

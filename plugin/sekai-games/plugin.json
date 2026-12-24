@@ -1,0 +1,9 @@
+{
+    "id": "sekai-games",
+    "name": "Games",
+    "version": "1.0.0",
+    "api": 1,
+    "description": "Your games in one place: play, close, download progress, time played.",
+    "icon": "sports_esports",
+    "bar": { "label": "Games", "icon": "sports_esports" }
+}

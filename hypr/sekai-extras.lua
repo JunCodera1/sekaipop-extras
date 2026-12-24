@@ -1,4 +1,4 @@
--- SekaiPop extras: window list, device panel, sounds and swipes. Installed and replaced by install.sh, so put your
+-- SekaiPop extras: window list, device panel, game hub, sounds and swipes. Installed and replaced by install.sh, so put your
 -- own changes in custom/keybinds.lua instead.
 local BIN = (os.getenv("HOME") or "") .. "/.local/bin/"
 
@@ -26,12 +26,14 @@ hl.bind("ALT + Tab", tabs("next"), { repeating = true, description = "Windows: W
 hl.bind("ALT + SHIFT + Tab", tabs("prev"), { repeating = true, description = "Windows: Window list, backwards" })
 
 hl.bind("SUPER + CTRL + D", hl.dsp.global("sekai-tabs:devices"), { description = "Shell (more): USB drives and phones" })
+hl.bind("SUPER + CTRL + G", hl.dsp.global("sekai-tabs:games"), { description = "Shell (more): Game hub" })
 hl.bind("SUPER + CTRL + M", hl.dsp.exec_cmd(BIN .. "sekai-sound toggle"), { description = "Media: Sound effects on/off" })
 hl.bind("Print", hl.dsp.exec_cmd(BIN .. "sekai-sound play screenshot"))
 hl.bind("CTRL + Print", hl.dsp.exec_cmd(BIN .. "sekai-sound play screenshot"))
 
 hl.on("hyprland.start", function()
     hl.exec_cmd(BIN .. "sekai-tabs-run")
+    hl.exec_cmd(BIN .. "sekai-games daemon")
     hl.exec_cmd("sh -c '" .. BIN .. "sekai-sound daemon & sleep 3; " .. BIN .. "sekai-sound play login'")
     -- only after "sudo ./install.sh swipe on"
     if exists("/etc/udev/rules.d/70-sekai-touchpad.rules") then hl.exec_cmd(BIN .. "sekai-swipe") end

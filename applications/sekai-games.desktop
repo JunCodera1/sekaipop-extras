@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Game Hub
+Comment=Play your games, see downloads and time played
+Comment[vi]=Mở game, xem tiến độ tải và giờ chơi
+Exec=sekai-games panel
+Icon=applications-games
+Categories=Game;
+Keywords=game;steam;hub;tro choi;
+OnlyShowIn=Hyprland;
