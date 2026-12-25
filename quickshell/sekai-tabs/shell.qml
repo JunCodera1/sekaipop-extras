@@ -46,6 +46,7 @@ ShellRoot {
     Devices {}
     Games { id: gameHub }
     Care { id: care; games: gameHub.ctl }
+    Projects {}
     Chibi { id: chibi; games: gameHub.ctl; care: care.ctl }
     GameGuard { games: gameHub.ctl; care: care.ctl; friend: chibi }
 

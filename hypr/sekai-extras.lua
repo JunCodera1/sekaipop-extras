@@ -1,4 +1,4 @@
--- SekaiPop extras: window list, device panel, game hub, care panel, desktop friend, sounds and swipes. Installed and replaced by install.sh, so put your
+-- SekaiPop extras: window list, device panel, game hub, care panel, project board, desktop friend, sounds and swipes. Installed and replaced by install.sh, so put your
 -- own changes in custom/keybinds.lua instead.
 local BIN = (os.getenv("HOME") or "") .. "/.local/bin/"
 
@@ -28,6 +28,7 @@ hl.bind("ALT + SHIFT + Tab", tabs("prev"), { repeating = true, description = "Wi
 hl.bind("SUPER + CTRL + D", hl.dsp.global("sekai-tabs:devices"), { description = "Shell (more): USB drives and phones" })
 hl.bind("SUPER + CTRL + G", hl.dsp.global("sekai-tabs:games"), { description = "Shell (more): Game hub" })
 hl.bind("SUPER + CTRL + X", hl.dsp.global("sekai-tabs:care"), { description = "Shell (more): Care: what slows the computer down" })
+hl.bind("SUPER + CTRL + P", hl.dsp.global("sekai-tabs:projects"), { description = "Shell (more): Project board" })
 hl.bind("SUPER + CTRL + C", hl.dsp.global("sekai-tabs:chibi"), { description = "Shell (more): Miyu on/off" })
 hl.bind("SUPER + CTRL + M", hl.dsp.exec_cmd(BIN .. "sekai-sound toggle"), { description = "Media: Sound effects on/off" })
 hl.bind("Print", hl.dsp.exec_cmd(BIN .. "sekai-sound play screenshot"))

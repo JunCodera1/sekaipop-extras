@@ -1,0 +1,9 @@
+{
+    "id": "sekai-projects",
+    "name": "Projects",
+    "version": "1.0.0",
+    "api": 1,
+    "description": "Your programming projects: what is not committed or pushed, and one click to open them.",
+    "icon": "code_blocks",
+    "bar": { "label": "Projects", "icon": "code_blocks" }
+}

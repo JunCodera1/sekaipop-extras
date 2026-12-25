@@ -24,6 +24,7 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 - **Device panel**: plugging in a USB drive, memory card or Android phone shows a small card. Open a drive, remove it safely, browse a phone's files or mirror its screen.
 - **Game hub**: your games as cards. Play, close, see download progress and time played. Game mode frees memory while you play.
 - **Care**: which programs fill the memory, with a button to close them, and one button to clean up.
+- **Project board**: your git projects, what is not committed or pushed, and one click to open them in your editor.
 - **Miyu**, a chibi friend: sleeps when you leave, dances to your music, sweats when the laptop is hot.
 - **Sound effects** for login, windows, workspaces, notifications, screenshots, devices and the charger. They stay silent while a game or full-screen window is in front.
 - **Three-finger swipes** (optional): left/right changes workspace, up opens the window list, down closes it. Only for Hyprland running *inside* another compositor such as KWin; on its own, SekaiPop already has gestures.
@@ -59,6 +60,7 @@ This adds a udev rule that lets the person signed in at the computer read the to
 | USB sign in the top bar | The same devices in a card under the bar |
 | Ctrl+Super+G | Game hub, also in the application menu |
 | Ctrl+Super+X | Care panel, also in the application menu |
+| Ctrl+Super+P | Project board, also in the application menu |
 | Ctrl+Super+C | Miyu on or off |
 | Ctrl+Super+M | All sounds on or off |
 
@@ -118,6 +120,19 @@ Ctrl+Super+X shows memory, drives, heat and battery, the open programs by size, 
 - The graphics card is shown for NVIDIA only.
 - Costs almost nothing while closed: it reads two small files every 20 seconds.
 
+## Project board
+
+Ctrl+Super+P lists your git projects, the one you worked on last first. Type to search, Enter opens the chosen one.
+
+![Project board with sample projects](docs/projects.png)
+
+- Red: commits that no remote has, or a project without a remote. Yellow: something not committed, or stashed. Teal: nothing waiting.
+- Commits that were rebased or reworded after pushing are recognised by their content and not counted.
+- Extra working folders (`git worktree`) are listed under their project.
+- Opens in VS Code, VSCodium, Cursor, Zed, IntelliJ, Android Studio or PyCharm, whichever you have, and remembers your choice for each project. Also a terminal, the folder, or the page on GitHub.
+- It only looks. It never commits, pushes or goes online, so the numbers compare with your last `git fetch`.
+- Shows everything in `~/projects` and similar folders. In `~`, `~/Documents` and `~/Desktop` it shows only projects with commits of yours, or with none yet. More folders: `~/.config/sekai-extras/projects.json`, for example `{"folders": ["~/work"]}`.
+
 ## Miyu
 
 A small friend at the bottom of the screen. Click to pat, drag and she runs along, right-click to send her away, Ctrl+Super+C to call her back.
@@ -142,10 +157,10 @@ sekai-sound mute close          # or: unmute close
 
 ## Files it adds
 
-- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
-- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`, `DeviceState.qml`, `DeviceList.qml`, `Games.qml`, `GameState.qml`, `GameCover.qml`, `Chibi.qml`, `ChibiSprite.qml`, `chibi/`
-- `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`, `sekai-care/`: the bar entry. Show, hide or move it in Settings > Bar > Modules
-- `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`
+- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-projects`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
+- `~/.config/quickshell/sekai-tabs/`: the window list, the panels and Miyu
+- `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`, `sekai-care/`, `sekai-projects/`: the bar entry. Show, hide or move it in Settings > Bar > Modules
+- `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`, `sekai-projects.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, and one line in `custom/keybinds.lua` that loads it
 - `~/.local/share/sekai-sounds/` (kept when you uninstall)
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, only with `swipe on`

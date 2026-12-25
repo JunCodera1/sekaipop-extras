@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""Your programming projects, for the SekaiPop project board: what is not saved to git or not pushed, and opening them.
+
+  sekai-projects look              print every project as JSON
+  sekai-projects open PATH [WITH]  open a project; WITH is an editor from "look", or terminal, folder, web
+  sekai-projects hide PATH         leave a project off the board
+  sekai-projects unhide PATH       put it back
+  sekai-projects panel             open or close the board
+
+Only looks: it never commits, fetches, pushes or changes a project, and never goes online.
+Finds git projects in ~/projects and similar folders, and your own ones in ~, ~/Documents and ~/Desktop.
+More folders: ~/.config/sekai-extras/projects.json, for example {"folders": ["~/work"]}
+"""
+import concurrent.futures, glob, json, os, re, shlex, shutil, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+CONFIG = (os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") + "/sekai-extras"
+STATE = (os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state") + "/sekai-extras"
+DATA = os.environ.get("XDG_DATA_HOME") or HOME + "/.local/share"
+MENUS = [DATA] + (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") + [DATA + "/flatpak/exports/share", "/var/lib/flatpak/exports/share"]
+SETTINGS = CONFIG + "/projects.json"
+OPENED = STATE + "/projects.json"       # path -> when it was opened from here, and with which editor
+CACHE = (os.environ.get("XDG_RUNTIME_DIR") or "/tmp/sekai-%d" % os.getuid()) + "/sekai-projects.json"
+
+# everything in these is shown; elsewhere only what you worked on, so other people's code you downloaded stays away
+WORK = ["~/projects", "~/Projects", "~/IdeaProjects", "~/AndroidStudioProjects", "~/Code", "~/code", "~/dev", "~/src", "~/repos", "~/workspace"]
+AROUND = ["~", "~/Documents", "~/Desktop"]
+WAIT = 8            # seconds for one question to git
+SHOWN = 12          # names of files and commits passed on; the numbers are always complete
+
+# name, menu entries, class of its windows
+EDITORS = {
+    "code": ("VS Code", ["com.microsoft.VSCode", "code", "visual-studio-code", "code-oss"], ("code", "com.microsoft.vscode", "code-oss")),
+    "codium": ("VSCodium", ["codium", "com.vscodium.codium"], ("vscodium", "codium")),
+    "cursor": ("Cursor", ["cursor", "cursor-cursor"], ("cursor",)),
+    "zed": ("Zed", ["dev.zed.Zed", "zed"], ("dev.zed.zed", "zed")),
+    "idea": ("IntelliJ", ["jetbrains-idea", "idea", "intellij-idea-ultimate-edition", "jetbrains-idea-ce", "com.jetbrains.IntelliJ-IDEA-Community", "com.jetbrains.IntelliJ-IDEA-Ultimate"], ("jetbrains-idea", "jetbrains-idea-ce")),
+    "studio": ("Android Studio", ["android-studio", "jetbrains-studio", "com.google.AndroidStudio"], ("jetbrains-studio",)),
+    "pycharm": ("PyCharm", ["pycharm", "jetbrains-pycharm", "jetbrains-pycharm-ce", "com.jetbrains.PyCharm-Community"], ("jetbrains-pycharm", "jetbrains-pycharm-ce")),
+}
+TERMINALS = ["foot", "kitty", "alacritty", "wezterm", "ghostty", "konsole", "kgx", "xterm"]     # SekaiPop's own order
+
+KINDS = [("Flutter", ["pubspec.yaml"]), ("Expo", ["app.config.js", "app.config.ts", "expo-env.d.ts"]), ("Next.js", ["next.config.*"]), ("Unreal", ["*.uproject"]), ("Android", ["app/build.gradle*"]),
+         ("Java", ["pom.xml", "build.gradle*"]), ("Rust", ["Cargo.toml"]), ("Go", ["go.mod"]), ("Python", ["pyproject.toml", "requirements.txt", "setup.py"]), ("Node", ["package.json"]),
+         ("C++", ["CMakeLists.txt"]), ("C#", ["*.sln", "*.csproj"]), ("PHP", ["composer.json"]), ("Shell", ["install.sh", "*.sh"])]
+
+
+def load(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, type(default)) else default
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    new = f"{path}.{os.getpid()}"
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(new, path)
+
+
+def lang():
+    try:
+        with open(CONFIG + "/lang") as f:
+            word = f.read().strip()
+    except OSError:
+        word = ""
+    return "vi" if (word or os.environ.get("LANG", "")).startswith("vi") else "en"
+
+
+def say(ok, code="", **more):
+    print(json.dumps({"ok": ok, "code": code, **more}, ensure_ascii=False))
+    return 0 if ok else 1
+
+
+# ---- git -------------------------------------------------------------------------------------------
+
+class Failed(Exception):
+    pass
+
+
+def git(where, *args, data=None):
+    """Ask git without letting it write, ask a question, or run a program that the project names."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(LC_ALL="C.UTF-8", GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1")
+    try:
+        r = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", where, *args],
+                           input=data, stdin=subprocess.DEVNULL if data is None else None, capture_output=True, timeout=WAIT, env=env)
+    except (OSError, subprocess.SubprocessError) as problem:
+        raise Failed(str(problem))
+    if r.returncode:
+        raise Failed(r.stderr.decode(errors="replace").strip()[:200])
+    return r.stdout
+
+
+def lines(where, *args):
+    return git(where, *args).decode(errors="replace").splitlines()
+
+
+def attempt(default, ask, *args):
+    try:
+        return ask(*args)
+    except Failed:
+        return default
+
+
+def main_of(path):
+    """The project a folder belongs to: itself, or the one it is an extra working folder of. "" if it is no project."""
+    dot = path + "/.git"
+    if os.path.isdir(dot):
+        return path
+    try:
+        with open(dot) as f:
+            m = re.match(r"gitdir: (.+)/\.git/worktrees/[^/]+\s*$", f.read(4096))
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return os.path.realpath(os.path.join(path, m[1])) if m else ""
+
+
+def children(folder):
+    try:
+        with os.scandir(folder) as found:
+            return sorted(e.path for e in found if not e.name.startswith(".") and e.name != "node_modules" and e.is_dir())
+    except OSError:
+        return []
+
+
+def discover():
+    """path -> True if it is shown whoever wrote it."""
+    found = {}
+    extra = [f for f in load(SETTINGS, {}).get("folders", []) if isinstance(f, str)]
+    for folder in WORK + extra:
+        top = os.path.realpath(os.path.expanduser(folder))
+        if top == HOME:
+            continue
+        for path in ([top] if main_of(top) else children(top)):
+            for one in ([path] if main_of(path) else children(path)):
+                main = main_of(one)
+                if main:
+                    found[os.path.realpath(main)] = True
+    for folder in AROUND:
+        for path in children(os.path.expanduser(folder)):
+            main = main_of(path)
+            if main:
+                found.setdefault(os.path.realpath(main), False)
+    return {p: v for p, v in found.items() if os.path.isdir(p)}
+
+
+def is_mine(path):
+    """Did I write any of the last few thousand commits? A project without commits yet is mine too."""
+    if not attempt([], lines, path, "for-each-ref", "--count=1", "refs/heads"):
+        return True
+    me = {w.strip().lower() for k in ("user.email", "user.name") for w in attempt([], lines, path, "config", "--get", k) if w.strip()}
+    return any(w.lower() in me for l in attempt([], lines, path, "log", "-n", "3000", "--format=%ae%x1f%an", "--branches") for w in l.split("\x1f"))
+
+
+def fingerprint(text):
+    """What a commit changes, whatever its message, its place in the history and its line numbers."""
+    parts = []
+    for part in re.split(rb"^(?=diff --git )", text, flags=re.M)[1:]:
+        binary = re.search(rb"^Binary files ", part, re.M)          # then the id of the content is all there is to compare
+        parts.append(b"\n".join(l for l in part.split(b"\n") if binary or not l.startswith((b"index ", b"@@ "))))
+    return hash(tuple(sorted(parts))) if parts else None
+
+
+def patches(where, ids):
+    if not ids:
+        return {}
+    out = git(where, "diff-tree", "--stdin", "-p", "-r", "--root", "--full-index", "--no-ext-diff", "--no-textconv", data="\n".join(ids).encode() + b"\n")
+    pieces = re.split(rb"^([0-9a-f]{40,64})\n", out, flags=re.M)
+    return {pieces[i].decode(): fingerprint(pieces[i + 1]) for i in range(1, len(pieces) - 1, 2)}
+
+
+def unpushed(where, heads):
+    """Commits no remote has: [(id, time, subject, ref)], newest first.
+
+    After a rebase or a reworded message the same work has a new id. Those copies are left out, but only when what
+    they change is the same as in a pushed commit: an amended commit keeps its date, and its new content is not pushed.
+    """
+    mine = [l.split("\x1f", 4) for l in lines(where, "log", "--source", "--no-merges", "--date-order", "--format=%H%x1f%at%x1f%ct%x1f%S%x1f%s", "--branches", *heads, "--not", "--remotes")]
+    if not mine:
+        return []
+    times = {m[1] for m in mine}
+    theirs = [l.split() for l in lines(where, "log", "--no-merges", "--format=%H %at", "--remotes")]
+    twins = [h for h, t in theirs if t in times]
+    if twins:
+        try:
+            pushed = set(patches(where, twins).values()) - {None}
+            changes = patches(where, [m[0] for m in mine])
+            mine = [m for m in mine if changes.get(m[0]) not in pushed]
+        except Failed:
+            pass                                    # too much to compare: better too many than too few
+    seen, out = set(), []
+    for h, at, ct, ref, subject in mine:            # copies on several branches count once
+        if (at, subject) not in seen:
+            seen.add((at, subject)); out.append((h, int(ct), subject, ref))
+    return out
+
+
+def tree(path):
+    """One working folder: its branch and what is not committed."""
+    t = {"path": path, "branch": "", "changed": 0, "files": [], "behind": 0, "stamp": 0, "gone": False}
+    try:
+        parts = iter(git(path, "status", "--porcelain=v2", "--branch", "-z").decode(errors="replace").split("\0"))
+    except Failed:
+        t["gone"] = True
+        return t
+    names = []
+    for part in parts:
+        if part.startswith("# branch.head ") and part[14:] != "(detached)":
+            t["branch"] = part[14:]
+        elif part.startswith("# branch.ab "):
+            t["behind"] = int(part.rsplit("-", 1)[1])
+        elif part[:2] == "1 ":
+            names.append(part.split(" ", 8)[8])
+        elif part[:2] == "2 ":
+            names.append(part.split(" ", 9)[9]); next(parts, None)          # the old name follows
+        elif part[:2] == "u ":
+            names.append(part.split(" ", 10)[10])
+        elif part[:2] == "? ":
+            names.append(part[2:])
+    t["changed"] = len(names); t["files"] = names[:SHOWN]
+    for name in names[:60]:
+        try:
+            t["stamp"] = max(t["stamp"], int(os.lstat(path + "/" + name).st_mtime))
+        except OSError:
+            pass
+    return t
+
+
+def kind(path):
+    for name, marks in KINDS:
+        if any(glob.glob(glob.escape(path) + "/" + m) for m in marks):
+            return name
+    return ""
+
+
+def mtime(path):
+    try:
+        return int(os.stat(path).st_mtime)
+    except OSError:
+        return 0
+
+
+def site(where, branch=""):
+    """The address of the project's page, without any name or token written into it. "" if there is none."""
+    names = attempt([], lines, where, "remote")
+    if not names:
+        return ""
+    follows = (attempt([""], lines, where, "config", "--get", f"branch.{branch}.remote") or [""])[0] if branch else ""
+    name = follows if follows in names else "origin" if "origin" in names else names[0]
+    url = (attempt([""], lines, where, "remote", "get-url", name) or [""])[0]
+    m = re.fullmatch(r"(?:https?://(?:[^/@]*@)?([\w.-]+)(?::\d+)?/|ssh://(?:[^/@]*@)?([\w.-]+)(?::\d+)?/|(?:[^/@:]*@)?([\w.-]+):(?!/))([\w./~+-]+?)(?:\.git)?/?", url)
+    if not m:
+        return ""
+    host = m[1] or m[2] or m[3]
+    if "." not in host:                             # a short name from ~/.ssh/config
+        known = [s for s in ("github", "gitlab", "bitbucket") if s in host.lower()]
+        if not known:
+            return ""
+        host = known[0] + (".org" if known[0] == "bitbucket" else ".com")
+    return f"https://{host}/{m[4]}"
+
+
+def about(path, always, opened):
+    if not always and not is_mine(path):
+        return None
+    p = {"path": path, "short": path.replace(HOME, "~", 1), "name": os.path.basename(path), "kind": kind(path), "ok": True, "remote": False, "site": "",
+         "unpushed": 0, "commits": [], "stash": 0, "fetched": 0, "empty": False, "last": "", "time": 0, "trees": [], "with": opened.get(path, {}).get("with", "")}
+    try:
+        folders, heads = [], []
+        for block in git(path, "worktree", "list", "--porcelain", "-z").decode(errors="replace").split("\0\0"):
+            words = dict((l.split(" ", 1) + [""])[:2] for l in block.split("\0") if l)
+            if "worktree" in words and "bare" not in words and "prunable" not in words:
+                folders.append(words["worktree"])
+                if "detached" in words:
+                    heads.append(words["HEAD"])
+        p["trees"] = [tree(f) for f in folders]
+        p["ok"] = bool(folders) and not any(t["gone"] for t in p["trees"])       # never "all pushed" when it could not be seen
+        remotes = lines(path, "remote")
+        p["remote"] = bool(remotes)
+        p["empty"] = not lines(path, "rev-list", "-n", "1", "--all")
+        if not p["empty"]:
+            p["last"], p["time"] = "", 0
+            last = attempt([], lines, path, "log", "-1", "--format=%ct%x1f%s")
+            if last:
+                when, p["last"] = last[0].split("\x1f", 1); p["time"] = int(when)
+            if remotes:
+                new = unpushed(path, heads)
+                p["unpushed"] = len(new)
+                p["commits"] = [{"text": s, "time": t, "branch": "" if re.fullmatch("[0-9a-f]{40,64}", r) else r.removeprefix("refs/heads/")} for _, t, s, r in new[:SHOWN]]
+            p["stash"] = len(attempt([], lines, path, "stash", "list", "--format=%gd"))
+        if remotes:
+            p["site"] = "/".join(site(path, p["trees"][0]["branch"] if p["trees"] else "").split("/")[2:3])       # only the name: the rest is asked when it is opened
+            p["fetched"] = mtime(path + "/.git/FETCH_HEAD")
+    except (Failed, ValueError, IndexError, KeyError):
+        p["ok"] = False
+    # last worked on: a commit or a changed branch, an edited file, or opened from here
+    p["time"] = max([p["time"], mtime(path + "/.git/logs/HEAD"), opened.get(path, {}).get("time", 0)] + [t["stamp"] for t in p["trees"]]
+                    + [mtime(f) for f in glob.glob(glob.escape(path) + "/.git/worktrees/*/logs/HEAD")])
+    return p
+
+
+def look():
+    opened = load(OPENED, {}); found = discover()
+    hidden = set(load(SETTINGS, {}).get("hidden", []))
+    with concurrent.futures.ThreadPoolExecutor(min(6, os.cpu_count() or 2)) as pool:
+        items = [p for p in pool.map(lambda e: about(e[0], e[1], opened), found.items()) if p]
+    for p in items:
+        p["hidden"] = p["path"] in hidden
+    items.sort(key=lambda p: -p["time"])
+    state = {"lang": lang(), "editors": [{"id": e, "name": EDITORS[e][0]} for e in EDITORS if command_of(e)], "terminal": bool(terminal()), "projects": items}
+    save(CACHE, state)
+    return state
+
+
+# ---- opening ---------------------------------------------------------------------------------------
+
+def command_of(editor, path=None):
+    """How the application menu starts this editor, with the folder filled in; so your own changes to the entry count."""
+    for name in EDITORS[editor][1]:
+        for menu in MENUS:
+            try:
+                with open(f"{menu}/applications/{name}.desktop", encoding="utf-8", errors="replace") as f:
+                    entry = f.read().split("\n[Desktop Action")[0]
+            except OSError:
+                continue
+            m = re.search(r"^Exec=(.+)$", entry, re.M)
+            try:
+                words = shlex.split(m[1]) if m else []
+            except ValueError:
+                words = []
+            rest = list(words)
+            if rest[:1] == ["env"]:                 # env -u NAME NAME=value program
+                rest.pop(0)
+                while rest and (rest[0].startswith("-") or "=" in rest[0]):
+                    if rest.pop(0) == "-u" and rest:
+                        rest.pop(0)
+            if not rest or not shutil.which(rest[0]):
+                continue
+            out = [w for w in words if not re.fullmatch(r"%[a-zA-Z]|@@u?", w)]
+            return out + [path] if path else out
+    return []
+
+
+def terminal():
+    return next((t for t in [os.environ.get("TERMINAL") or ""] + TERMINALS if t and shutil.which(t)), "")
+
+
+def show_window(editor, path):
+    """Bring the editor's window with this folder forward, if its title names exactly this folder."""
+    try:
+        out = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=5).stdout
+        for w in json.loads(out):
+            if w.get("mapped") and w.get("class", "").lower() in EDITORS[editor][2] and os.path.basename(path) in re.split(r" [-–—] ", w.get("title", "")):
+                subprocess.run(["hyprctl", "dispatch", 'hl.dsp.focus({ window = "address:%s" })' % w["address"]], capture_output=True, timeout=5)
+                return True
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        pass
+    return False
+
+
+def known(path):
+    """The project of a folder that the board shows, or "". Nothing else is ever opened."""
+    main = main_of(path)
+    if main not in discover():
+        return ""
+    folders = [l[9:] for l in attempt([], lines, main, "worktree", "list", "--porcelain") if l.startswith("worktree ")]
+    return main if path in folders else ""
+
+
+def start(command, where):
+    try:
+        run = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd=where)
+    except OSError:
+        return False
+    try:
+        return run.wait(1) == 0                     # handed over to a program that is already open
+    except subprocess.TimeoutExpired:
+        return True
+
+
+def open_with(path, tool):
+    main = known(path)
+    if not main:
+        return say(False, "unknown")
+    opened = load(OPENED, {}); mine = opened.setdefault(main, {})
+    if tool == "web":
+        page = site(path, attempt({"branch": ""}, tree, path)["branch"])
+        return say(bool(page) and start(["xdg-open", page], path), "web")
+    if tool == "folder":
+        ok = start(["xdg-open", path], path)
+    elif tool == "terminal":
+        ok = bool(terminal()) and start([terminal()], path)
+    else:
+        there = [e for e in EDITORS if command_of(e)]
+        if not tool:
+            tool = mine.get("with") if mine.get("with") in there else "idea" if kind(path) in ("Java", "Android") and "idea" in there else (there + [""])[0]
+        if tool not in there:
+            return say(False, "noeditor")
+        names = [os.path.basename(t) for p in discover() for t in [p] + [l[9:] for l in attempt([], lines, p, "worktree", "list", "--porcelain") if l.startswith("worktree ")][1:]]
+        if names.count(os.path.basename(path)) == 1 and show_window(tool, path):
+            ok = True
+        else:
+            ok = start(command_of(tool, path), path)
+        if ok:
+            mine["with"] = tool
+    if ok:
+        mine["time"] = int(time.time()); save(OPENED, opened)
+    return say(ok, "" if ok else "failed")
+
+
+def hide(path, on):
+    if path not in discover():
+        return say(False, "unknown")
+    try:
+        with open(SETTINGS, encoding="utf-8") as f:
+            settings = json.load(f)
+    except FileNotFoundError:
+        settings = {}
+    except (OSError, ValueError):
+        settings = None
+    if not isinstance(settings, dict):              # written by hand and broken: do not lose it
+        return say(False, "settings")
+    names = [p for p in settings.get("hidden", []) if p != path]
+    settings["hidden"] = names + [path] if on else names
+    save(SETTINGS, settings)
+    return say(True)
+
+
+def main(args):
+    verb = args[0] if args else ""
+    if verb == "look" and len(args) == 1:
+        print(json.dumps(look(), ensure_ascii=False))
+        return 0
+    if verb == "panel":
+        return subprocess.run(["qs", "-c", "sekai-tabs", "ipc", "call", "projects", "toggle"]).returncode
+    if verb == "open" and len(args) in (2, 3):
+        tool = args[2] if len(args) == 3 else ""
+        return open_with(args[1], tool) if tool in ("", "terminal", "folder", "web") or tool in EDITORS else say(False, "unknown")
+    if verb in ("hide", "unhide") and len(args) == 2:
+        return hide(args[1], verb == "hide")
+    print(__doc__.strip())
+    return 0 if verb in ("-h", "--help", "help") else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

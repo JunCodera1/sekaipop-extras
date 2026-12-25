@@ -24,6 +24,7 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 - **Bảng thiết bị**: cắm USB, thẻ nhớ hoặc điện thoại Android thì hiện một thẻ nhỏ. Mở ổ, tháo an toàn, xem file hoặc chiếu màn hình điện thoại.
 - **Game Hub**: các game thành thẻ. Mở, đóng, xem tiến độ tải và giờ chơi. Chế độ game dọn bộ nhớ trong lúc bạn chơi.
 - **Chăm máy**: app nào đang ngốn RAM, kèm nút tắt, và một nút để dọn dẹp.
+- **Bảng dự án**: các project git của bạn, cái nào chưa commit hay chưa đẩy, bấm một cái là mở bằng trình viết code.
 - **Miyu**, bạn chibi: ngủ khi bạn rời máy, nhảy theo nhạc, đổ mồ hôi khi máy nóng.
 - **Âm thanh** khi đăng nhập, mở/đóng cửa sổ, đổi workspace, có thông báo, chụp màn hình, cắm/rút thiết bị và sạc. Tự im khi đang chơi game hoặc xem toàn màn hình.
 - **Vuốt 3 ngón** (tùy chọn): trái/phải đổi workspace, lên mở danh sách, xuống đóng. Chỉ dành cho Hyprland chạy *bên trong* trình quản lý khác như KWin; chạy trực tiếp thì SekaiPop đã có sẵn cử chỉ.
@@ -59,6 +60,7 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 | Nút USB trên thanh trên | Các thiết bị đó, trong thẻ thả xuống dưới thanh |
 | Ctrl+Super+G | Game Hub, cũng có trong menu ứng dụng |
 | Ctrl+Super+X | Bảng Chăm máy, cũng có trong menu ứng dụng |
+| Ctrl+Super+P | Bảng dự án, cũng có trong menu ứng dụng |
 | Ctrl+Super+C | Bật/tắt Miyu |
 | Ctrl+Super+M | Bật/tắt toàn bộ âm thanh |
 
@@ -118,6 +120,19 @@ Ctrl+Super+X hiện RAM, ổ đĩa, nhiệt độ, pin, các app đang mở xế
 - Card đồ họa chỉ hiện với NVIDIA.
 - Lúc không mở thì gần như không tốn gì: chỉ đọc hai file nhỏ mỗi 20 giây.
 
+## Bảng dự án
+
+Ctrl+Super+P liệt kê các project git, cái vừa làm gần đây nhất đứng đầu. Gõ để tìm, Enter để mở.
+
+![Bảng dự án với các project mẫu](docs/projects.png)
+
+- Đỏ: có commit chưa kho trên mạng nào có, hoặc project chưa có kho trên mạng. Vàng: có thứ chưa commit hoặc đang stash. Xanh: không còn gì dở dang.
+- Commit đã đẩy rồi mới rebase hay sửa lời nhắn thì được nhận ra theo nội dung và không bị đếm.
+- Các thư mục phụ (`git worktree`) nằm chung với project của nó.
+- Mở bằng VS Code, VSCodium, Cursor, Zed, IntelliJ, Android Studio hoặc PyCharm, tùy máy có gì, và nhớ lựa chọn cho từng project. Có cả terminal, thư mục và trang GitHub.
+- Chỉ xem. Không bao giờ commit, đẩy hay lên mạng, nên các con số so với lần `git fetch` gần nhất của bạn.
+- Hiện mọi thứ trong `~/projects` và các thư mục tương tự. Ở `~`, `~/Documents` và `~/Desktop` thì chỉ hiện project có commit của bạn, hoặc chưa có commit nào. Thêm thư mục: `~/.config/sekai-extras/projects.json`, ví dụ `{"folders": ["~/work"]}`.
+
 ## Miyu
 
 Một bạn nhỏ đứng ở mép dưới màn hình. Bấm để xoa đầu, kéo thì bạn ấy chạy theo, chuột phải để cho đi nghỉ, Ctrl+Super+C để gọi lại.
@@ -142,10 +157,10 @@ sekai-sound mute close          # hoặc: unmute close
 
 ## Các file được thêm
 
-- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
-- `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`, `DeviceState.qml`, `DeviceList.qml`, `Games.qml`, `GameState.qml`, `GameCover.qml`, `Chibi.qml`, `ChibiSprite.qml`, `chibi/`
-- `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`, `sekai-care/`: nút trên thanh. Hiện, ẩn hoặc đổi chỗ trong Settings > Bar > Modules
-- `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`
+- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-projects`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
+- `~/.config/quickshell/sekai-tabs/`: danh sách cửa sổ, các bảng và Miyu
+- `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`, `sekai-care/`, `sekai-projects/`: nút trên thanh. Hiện, ẩn hoặc đổi chỗ trong Settings > Bar > Modules
+- `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`, `sekai-projects.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, và một dòng trong `custom/keybinds.lua` để nạp nó
 - `~/.local/share/sekai-sounds/` (giữ lại khi gỡ)
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, chỉ khi `swipe on`

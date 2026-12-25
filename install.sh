@@ -10,12 +10,12 @@ SOUNDS=$HOME/.local/share/sekai-sounds
 MENU=$HOME/.local/share/applications
 RULE=/etc/udev/rules.d/70-sekai-touchpad.rules
 LINE='pcall(require, "custom.sekai-extras") -- added by sekaipop-extras'
-QML=(DeviceState.qml DeviceList.qml Devices.qml GameState.qml GameCover.qml Games.qml GameGuard.qml CareState.qml CareBook.qml CareTrend.qml CareDetail.qml Care.qml ChibiSprite.qml Chibi.qml shell.qml)
+QML=(DeviceState.qml DeviceList.qml Devices.qml GameState.qml GameCover.qml Games.qml GameGuard.qml CareState.qml CareBook.qml CareTrend.qml CareDetail.qml Care.qml ProjectState.qml Projects.qml ChibiSprite.qml Chibi.qml shell.qml)
 ART=(miyu.webp CREDITS.md)                               # the character and who made her
-ENTRIES=(sekai-devices sekai-games sekai-care)           # in the bar and in the application menu
-declare -A SHARED=([sekai-devices]="DeviceState.qml DeviceList.qml" [sekai-games]="GameState.qml GameCover.qml" [sekai-care]="CareState.qml")   # a bar entry needs its own copy of these
+ENTRIES=(sekai-devices sekai-games sekai-care sekai-projects)   # in the bar and in the application menu
+declare -A SHARED=([sekai-devices]="DeviceState.qml DeviceList.qml" [sekai-games]="GameState.qml GameCover.qml" [sekai-care]="CareState.qml" [sekai-projects]="ProjectState.qml")   # a bar entry needs its own copy of these
 ENTRY=(plugin.json Service.qml Bar.qml Popup.qml)
-SCRIPTS=(sekai-devices sekai-games sekai-care sekai-sound sekai-swipe sekai-tabs-run)
+SCRIPTS=(sekai-devices sekai-games sekai-care sekai-projects sekai-sound sekai-swipe sekai-tabs-run)
 
 die() { echo "Error: $*" >&2; exit 1; }
 
@@ -79,7 +79,7 @@ do_install() {
     if [ "${#new[@]}" -gt 0 ]; then sleep 1; fi
     for id in "${!new[@]}"; do qs -c sekaipop ipc call plugins bar "$id" on >/dev/null 2>&1 || true; done
   fi
-  echo "Bar entries: show, hide or move them in Settings > Bar > Modules (Devices, Games, Care)."
+  echo "Bar entries: show, hide or move them in Settings > Bar > Modules (Devices, Games, Care, Projects)."
   echo "Installed. Log out and back in to start everything."
 }
 

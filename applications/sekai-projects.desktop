@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Projects
+Name[vi]=Dự án
+Comment=Your programming projects: what is not pushed, and one click to open them
+Comment[vi]=Các dự án code: cái nào chưa đẩy, bấm một cái là mở
+Exec=sekai-projects panel
+Icon=folder-development
+Categories=Development;
+Keywords=git;code;project;du an;
+OnlyShowIn=Hyprland;
