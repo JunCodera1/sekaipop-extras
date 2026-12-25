@@ -394,7 +394,9 @@ class Watcher:
             item["unseen"] = self.unseen(gid, pids, now)
             record = self.times.get(gid, {})
             if count and pids:
-                record = {"seconds": record.get("seconds", 0) + passed, "last": int(time.time())}
+                today = time.strftime("%Y-%m-%d"); days = {**record.get("days", {})}
+                days[today] = days.get(today, 0) + passed
+                record = {**record, "seconds": record.get("seconds", 0) + passed, "last": int(time.time()), "days": days}
                 self.times[gid] = record
             item["seconds"] = int(record.get("seconds", 0))
             item["last"] = max(int(record.get("last", 0)), g.get("last", 0))

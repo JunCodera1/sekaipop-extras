@@ -41,6 +41,7 @@ Scope {
         full: [["I can hardly move… Ctrl+Super+X?", "Memory is almost full!"], ["Chật quá… bấm Ctrl+Super+X nha?", "RAM sắp đầy rồi!"]],
         forgot: [["%1 is still open. Forgot it?"], ["%1 vẫn mở kìa, quên tắt hả?"]],
         crash: [["Oh no, %1 stopped! Ctrl+Super+P?", "%1 has an error…"], ["Ôi, %1 dừng mất rồi! Ctrl+Super+P?", "%1 bị lỗi rồi…"]],
+        week: [["The week is over! See it in Ctrl+Super+P", "What a week! Ctrl+Super+P, Week"], ["Hết tuần rồi! Xem lại: Ctrl+Super+P nha", "Tuần này làm nhiều ghê! Ctrl+Super+P, Tuần"]],
         ready: [["%1 is ready!"], ["%1 tải xong rồi!"]], bye: [["Ctrl+Super+C to call me back!"], ["Ctrl+Super+C để gọi mình lại nha!"]], hello: [["Hi there!"], ["Chào bạn!"]]
     })
     function say(key, name) {
@@ -69,6 +70,13 @@ Scope {
         }
         told = next
     }
+    // Sunday evening, once: the week can be looked at. Not during a game or while you are away.
+    function weekly(now) {
+        const id = Qt.formatDate(now, "yyyy-MM-dd")
+        if (now.getDay() !== 0 || now.getHours() < 19 || conf.week === id || away || !visible || line !== "" || (games?.items ?? []).some(g => g.state === "playing")) return
+        conf.week = id; saved.writeAdapter(); say("week")
+    }
+    Timer { interval: 600000; repeat: true; running: root.visible; onTriggered: root.weekly(new Date()) }
     Timer { id: hush; onTriggered: root.line = "" }
     Timer { id: calm; interval: 1800; onTriggered: root.cheering = "" }
     Connections { target: root.projects; function onCrashed(name) { root.say("crash", name) } }
@@ -98,7 +106,7 @@ Scope {
         printErrors: false; blockLoading: true
         onLoaded: loaded = true
         onLoadFailed: loaded = true          // first time: the values below
-        JsonAdapter { id: conf; property bool on: true; property real place: 0.93; property int size: 150 }
+        JsonAdapter { id: conf; property bool on: true; property real place: 0.93; property int size: 150; property string week: "" }
     }
 
     // your own pictures instead: chibi/calm.png, sleep.gif, …

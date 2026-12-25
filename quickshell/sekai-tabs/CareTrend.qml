@@ -4,7 +4,7 @@ import QtQuick
 Item {
     id: root
     property string title
-    property var series: []          // [{ name, color, values }], newest value last, all the same length
+    property var series: []          // [{ name, color, values }], newest value last, all the same length; null: not measured, below 0: lost
     property real most: 0            // the top of the scale; 0: fits the values
     property var show: v => v
     property string ago: "%1 s"
@@ -30,7 +30,7 @@ Item {
                 readonly property var line: root.series[index] ?? { name: "", color: root.ink, values: [] }
                 spacing: 5
                 Rectangle { visible: root.series.length > 1; width: 12; height: 3; radius: 1.5; color: key.line.color; anchors.verticalCenter: parent.verticalCenter }
-                Words { text: (root.series.length > 1 ? key.line.name + " " : "") + root.show(key.line.values[key.line.values.length - 1 - root.back] ?? 0); font.bold: true }
+                Words { text: (root.series.length > 1 ? key.line.name + " " : "") + (key.line.values.length ? root.show(key.line.values[key.line.values.length - 1 - root.back]) : "–"); font.bold: true }
             }
         }
     }
@@ -51,10 +51,13 @@ Item {
                 for (const s of root.series) {
                     const n = s.values.length, x = i => w - 1 - (n - 1 - i) * (w - 2) / (root.slots - 1), y = v => h - 1 - Math.min(1, v / root.peak) * (h - 2)
                     if (!n) continue
-                    c.strokeStyle = s.color; c.fillStyle = s.color; c.beginPath(); c.moveTo(x(0), y(s.values[0]))
-                    for (let i = 1; i < n; i++) c.lineTo(x(i), y(s.values[i]))
+                    const there = i => s.values[i] !== null && s.values[i] >= 0
+                    c.fillStyle = "#C2255C"
+                    for (let i = 0; i < n; i++) if (s.values[i] !== null && s.values[i] < 0) c.fillRect(x(i) - 1.5, h - 9, 3, 9)
+                    c.strokeStyle = s.color; c.fillStyle = s.color; c.beginPath()
+                    for (let i = 0; i < n; i++) if (there(i)) { if (i && there(i - 1)) c.lineTo(x(i), y(s.values[i])); else { c.moveTo(x(i), y(s.values[i])); c.lineTo(x(i) + 0.1, y(s.values[i])) } }
                     c.stroke()
-                    c.beginPath(); c.arc(x(n - 1) - 3, y(s.values[n - 1]), 3, 0, 7); c.fill()
+                    if (there(n - 1)) { c.beginPath(); c.arc(x(n - 1) - 3, y(s.values[n - 1]), 3, 0, 7); c.fill() }
                 }
             }
         }

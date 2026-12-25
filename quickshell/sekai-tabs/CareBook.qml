@@ -7,6 +7,7 @@ Scope {
     id: root
     required property var hub        // CareState
     property var games: null
+    property var net: null           // NetState
     property string view: ""         // "" (everything), memory, processor, graphics, battery, network, drive:PATH, program:ID
     property string place: ""        // the folder shown on the page of the system drive
     property bool everything: false  // its whole list, not only the biggest
@@ -89,7 +90,7 @@ Scope {
         case "processor": return [{ title: t("use"), most: 100, show: whole, series: [line("cpu", 0)] }]
         case "graphics": return [{ title: t("use"), most: 100, show: whole, series: [line("gpu", 0)] }]
         case "battery": return !(past.watts ?? []).some(w => w > 0) ? [] : [{ title: t("watts"), most: 0, show: v => v.toFixed(1) + " W", series: [line("watts", 0)] }]
-        case "network": return [{ title: t("network"), most: 0, show: rate, series: [line("down", 0, t("down")), line("up", 1, t("up"))] }]
+        case "network": return [{ title: t("network"), most: 0, show: rate, series: [line("down", 0, t("down")), line("up", 1, t("up"))] }, { title: net.t("delay"), most: 0, show: v => net.ms(v), series: [{ name: net.t("away"), color: inks[0], values: net.away }].concat(net.router.some(v => v !== null) ? [{ name: net.t("router"), color: inks[1], values: net.router }] : []) }]
         case "drive": return drive?.here ? [{ title: t("disk"), most: 0, show: rate, series: [line("read:" + about, 0, t("read")), line("write:" + about, 1, t("write"))] }] : []
         case "program": return [{ title: t("memory"), most: 0, show: size, series: [line("size:" + about, 0)] }, { title: t("processor"), most: 0, show: v => v.toFixed(1) + "%", series: [line("cpu:" + about, 0)] }]
         }

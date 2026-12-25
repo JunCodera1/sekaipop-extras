@@ -23,8 +23,8 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 - **Danh sách cửa sổ**: Alt+Tab hiện mọi cửa sổ kèm hình xem trước, ở tất cả workspace. Bấm nhanh thì chuyển thẳng về cửa sổ trước đó. Để chuột ở góc trên bên trái cũng mở được.
 - **Bảng thiết bị**: cắm USB, thẻ nhớ hoặc điện thoại Android thì hiện một thẻ nhỏ. Mở ổ, tháo an toàn, xem file hoặc chiếu màn hình điện thoại.
 - **Game Hub**: các game thành thẻ. Mở, đóng, xem tiến độ tải và giờ chơi. Chế độ game dọn bộ nhớ trong lúc bạn chơi.
-- **Chăm máy**: app nào đang ngốn RAM, kèm nút tắt, và một nút để dọn dẹp.
-- **Bảng dự án**: các project git của bạn, cái nào chưa commit hay chưa đẩy, bấm một cái là mở bằng trình viết code, và có nút để chạy.
+- **Chăm máy**: app nào đang ngốn RAM, kèm nút tắt, một nút để dọn dẹp, và nút kiểm tra xem mạng chậm do đâu.
+- **Bảng dự án**: các project git của bạn, cái nào chưa commit hay chưa đẩy, bấm một cái là mở bằng trình viết code, có nút để chạy, và tổng kết tuần để viết báo cáo.
 - **Miyu**, bạn chibi: ngủ khi bạn rời máy, nhảy theo nhạc, đổ mồ hôi khi máy nóng.
 - **Âm thanh** khi đăng nhập, mở/đóng cửa sổ, đổi workspace, có thông báo, chụp màn hình, cắm/rút thiết bị và sạc. Tự im khi đang chơi game hoặc xem toàn màn hình.
 - **Vuốt 3 ngón** (tùy chọn): trái/phải đổi workspace, lên mở danh sách, xuống đóng. Chỉ dành cho Hyprland chạy *bên trong* trình quản lý khác như KWin; chạy trực tiếp thì SekaiPop đã có sẵn cử chỉ.
@@ -80,7 +80,7 @@ Ctrl+Super+G hiện các game thành thẻ; nút tay cầm trên thanh trên cù
 - Tự tìm game Steam, [An Anime Game Launcher](https://github.com/an-anime-team/an-anime-game-launcher), Sleepy Launcher và [rok-linux](https://github.com/JunCodera1/rok-linux).
 - Với hai launcher trên, nó mở cửa sổ launcher để bạn cập nhật và chỉnh cài đặt được.
 - Báo khi ổ chứa game chưa kết nối, thay vì để launcher báo lỗi.
-- Đếm giờ chơi kể từ lúc cài (`~/.local/state/sekai-extras/playtime.json`).
+- Đếm giờ chơi theo từng ngày kể từ lúc cài (xem trong mục Tuần của Bảng dự án; `~/.local/state/sekai-extras/playtime.json`).
 - Không cho máy tự ngủ khi đang chơi hoặc đang tải. Gập máy thì máy vẫn ngủ.
 - Nút Close hỏi lại một lần rồi mới đóng game. Phần chưa lưu sẽ mất.
 - **Chế độ game**, có nút bật tắt trong bảng, dọn chỗ cho game đang chơi:
@@ -118,7 +118,18 @@ Ctrl+Super+X hiện RAM, ổ đĩa, nhiệt độ, pin, các app đang mở xế
 - **Tháo an toàn** gỡ ổ USB rồi tắt nguồn nó, không bao giờ ép: còn app nào của bạn đang dùng thì nó nói tên. Ổ ghi trong `/etc/fstab` do hệ thống gắn, nên màn hình sẽ hỏi mật khẩu của bạn trước.
 - Trang của ổ như vậy có hai công tắc: **tự gắn khi cắm vào** (một luật udev) và **tháo không cần mật khẩu** (một luật polkit). Mỗi cái là một file nhỏ trong `/etc`, chỉ cho ổ đó và tài khoản của bạn; tắt công tắc là xóa file (nên tắt trước khi gỡ cài đặt). Mật khẩu chỉ đi vào khung của hệ thống, chương trình này không thấy.
 - Card đồ họa chỉ hiện với NVIDIA.
-- Lúc không mở thì gần như không tốn gì: chỉ đọc hai file nhỏ mỗi 20 giây.
+- Lúc không mở thì gần như không tốn gì: chỉ đọc hai file nhỏ mỗi 20 giây. Lúc chơi game thì nó còn đo độ trễ mạng, xem bên dưới.
+
+### Mạng chậm do đâu?
+
+![Trang Mạng: Wi-Fi 2.4 GHz đang nghẽn](docs/care-network.png)
+
+Bấm vào ô Mạng, rồi bấm **Kiểm tra**. Trong khoảng sáu giây nó đo Wi-Fi hoặc dây mạng, router, đường Internet và việc tra tên miền, rồi nói bằng một câu là chậm ở đâu.
+
+- Router không trả lời ping thì không bị đổ lỗi nếu mọi thứ phía sau vẫn tốt. Nếu chính máy này đang chiếm hết đường truyền thì nó nêu tên chương trình.
+- Biểu đồ cho thấy độ trễ trong năm phút gần nhất, vạch đỏ là gói bị mất. Lúc chơi game nó cũng đo, nên vừa bị giật là xem được có phải do mạng không.
+- **Kết nối lại**, và **Dùng 5 GHz** khi bạn đang ở băng tần 2.4 GHz của mạng có cả hai. Cả hai đều hỏi lại trước, vì mạng sẽ ngắt vài giây. Cần có NetworkManager.
+- Những gì nó gửi đi: vài gói nhỏ tới 1.1.1.1 (Cloudflare) và 8.8.8.8 (Google), vài tên bịa dưới example.com tới máy chủ tên miền của bạn, và một yêu cầu tới `http://cp.cloudflare.com/generate_204`. Chỉ gửi khi bạn bấm kiểm tra, khi trang Mạng đang mở, hoặc khi đang chơi game (ba giây một gói tới router và một gói tới 1.1.1.1). Không đo tốc độ tải.
 
 ## Bảng dự án
 
@@ -127,6 +138,8 @@ Ctrl+Super+P liệt kê các project git, cái vừa làm gần đây nhất đ�
 ![Bảng dự án với các project mẫu](docs/projects.png)
 
 ![Một project mẫu đang chạy, kèm log](docs/projects-run.png)
+
+![Tuần: commit và giờ chơi theo từng ngày, kèm danh sách để viết báo cáo](docs/week.png)
 
 - Đỏ: có commit chưa kho trên mạng nào có, hoặc project chưa có kho trên mạng. Vàng: có thứ chưa commit hoặc đang stash. Xanh: không còn gì dở dang.
 - Commit đã đẩy rồi mới rebase hay sửa lời nhắn thì được nhận ra theo nội dung và không bị đếm.
@@ -138,6 +151,8 @@ Ctrl+Super+P liệt kê các project git, cái vừa làm gần đây nhất đ�
 - Nếu bị lỗi, Miyu và một thông báo sẽ cho biết, kèm mấy dòng nói lý do. Nếu cổng bị chiếm thì hiện ra ai đang giữ.
 - Lệnh cần bấm phím, như `flutter run`, mở trong terminal. Các lệnh khác chạy như một dịch vụ của riêng bạn (`sekai-run-….service`): vẫn sống khi khởi động lại shell và tắt khi đăng xuất. Log nằm trong journal.
 - **Cổng** liệt kê mọi cổng đang mở, chương trình đứng sau, và máy khác có vào được không.
+- **Tuần** cho thấy commit của bạn ở từng project và giờ chơi game theo từng ngày: tuần này, tuần trước, tháng này, hoặc khoảng ngày bất kỳ tới một năm. Chỉ tính commit viết bằng địa chỉ git của bạn, vào đúng ngày bạn viết; không tính merge, stash và bản sao do rebase. Nếu bạn có địa chỉ khác: thêm `{"emails": ["me@work.example"]}` vào `projects.json`.
+- **Chép báo cáo** chép các commit đó thành danh sách, bỏ những tiền tố như `feat(shop):`. Bỏ tick để không đưa một project vào, hoặc bấm vào tên để chỉ lấy project đó. Trong terminal: `sekai-projects report 2026-12-21 2026-12-27`.
 - Hiện mọi thứ trong `~/projects` và các thư mục tương tự. Ở `~`, `~/Documents` và `~/Desktop` thì chỉ hiện project có commit của bạn, hoặc chưa có commit nào. Thêm thư mục: `~/.config/sekai-extras/projects.json`, ví dụ `{"folders": ["~/work"]}`.
 
 ## Miyu
@@ -146,6 +161,7 @@ Một bạn nhỏ đứng ở mép dưới màn hình. Bấm để xoa đầu, k
 
 - Nhảy khi có nhạc, ngủ khi bạn rời máy 3 phút (15 phút nếu có nhạc), đổ mồ hôi khi CPU tới 90 °C, đói khi pin dưới 15%.
 - Nhảy lên reo mừng khi một game tải xong.
+- Tối Chủ nhật nhắc bạn xem lại tuần vừa rồi.
 - Tự ẩn khi có cửa sổ toàn màn hình, và chỉ đổi hình vài lần mỗi giây: khoảng 0,2% một nhân CPU lúc đứng yên, 1% lúc nhảy.
 
 **Hình vẽ**: Miyu Codex Pet của Ryu JaeHyun, lấy từ [codex-chibi-girl-pets](https://github.com/springtiger07/codex-chibi-girl-pets), giữ nguyên bản, giấy phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Giấy phép MIT của kho này không áp dụng cho hình.
@@ -164,7 +180,7 @@ sekai-sound mute close          # hoặc: unmute close
 
 ## Các file được thêm
 
-- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-projects`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
+- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-net`, `sekai-projects`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
 - `~/.config/quickshell/sekai-tabs/`: danh sách cửa sổ, các bảng và Miyu
 - `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`, `sekai-care/`, `sekai-projects/`: nút trên thanh. Hiện, ẩn hoặc đổi chỗ trong Settings > Bar > Modules
 - `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`, `sekai-projects.desktop`
@@ -174,7 +190,7 @@ sekai-sound mute close          # hoặc: unmute close
 
 ## Đã thử trên
 
-Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập.
+Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập; **Kết nối lại** và **Dùng 5 GHz** mới thử với NetworkManager giả.
 
 Kiểm tra: `tests/run.sh`
 

@@ -20,7 +20,7 @@ ok "refuses without SekaiPop" not inst
 ok "and leaves nothing behind" test ! -e "$HOME/.local"
 mkdir -p "$C"; printf -- '-- mine\nhl.bind("X", 1)' > "$C/keybinds.lua"; cp "$C/keybinds.lua" "$T/before"; echo >> "$T/before"
 ok "installs" inst
-for p in sekai-devices sekai-games sekai-care sekai-projects sekai-sound sekai-swipe sekai-tabs-run; do ok "$p is runnable" test -x "$HOME/.local/bin/$p"; done
+for p in sekai-devices sekai-games sekai-care sekai-net sekai-projects sekai-sound sekai-swipe sekai-tabs-run; do ok "$p is runnable" test -x "$HOME/.local/bin/$p"; done
 ok "window list in place" test -s "$HOME/.config/quickshell/sekai-tabs/shell.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/Devices.qml"
 ok "menu entry uses the full path" grep -qxF "Exec=\"$HOME/.local/bin/sekai-devices\" panel" "$HOME/.local/share/applications/sekai-devices.desktop"
 for p in plugin.json Bar.qml Popup.qml Service.qml DeviceState.qml DeviceList.qml; do ok "bar entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-devices/$p"; done
@@ -29,7 +29,7 @@ for p in plugin.json Bar.qml Popup.qml Service.qml GameState.qml GameCover.qml; 
 ok "games menu entry uses the full path" grep -qxF "Exec=\"$HOME/.local/bin/sekai-games\" panel" "$HOME/.local/share/applications/sekai-games.desktop"
 for p in plugin.json Bar.qml Popup.qml Service.qml CareState.qml; do ok "care entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-care/$p"; done
 for p in plugin.json Bar.qml Popup.qml Service.qml ProjectState.qml; do ok "projects entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-projects/$p"; done
-ok "project board in place" test -s "$HOME/.config/quickshell/sekai-tabs/Projects.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/ProjectState.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/ProjectRun.qml"
+ok "project board in place" test -s "$HOME/.config/quickshell/sekai-tabs/Projects.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/ProjectState.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/ProjectRun.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/ProjectWeek.qml"
 ok "Miyu is there, unchanged, with her credits" sh -c "cd \"$HOME/.config/quickshell/sekai-tabs/chibi\" && test -s CREDITS.md && echo bec59029a3da3efdb9ba4eaefdf71c6590caf2cf182af5578a148bc63d1fd1ce  miyu.webp | sha256sum -c"
 ok "my own binds are kept" grep -qx 'hl.bind("X", 1)' "$C/keybinds.lua"
 ok "every sound made" test "$(find "$HOME/.local/share/sekai-sounds" -name '*.wav' | wc -l)" = 11
@@ -66,7 +66,9 @@ ok "unknown command fails" not inst nonsense
 ok "swipe logic" python3 -I "$HERE/tests/swipe.py" "$HERE/bin/sekai-swipe"
 ok "drives and phones" python3 -I "$HERE/tests/devices.py" "$HERE/bin/sekai-devices"
 ok "care" python3 -I "$HERE/tests/care.py" "$HERE/bin/sekai-care"
+ok "network" python3 -I "$HERE/tests/net.py" "$HERE/bin/sekai-net"
 ok "projects" python3 -I "$HERE/tests/projects.py" "$HERE/bin/sekai-projects"
+ok "week" python3 -I "$HERE/tests/week.py" "$HERE/bin/sekai-projects"
 ok "running projects" python3 -I "$HERE/tests/runs.py" "$HERE/bin/sekai-projects"
 case $said in *SKIPPED*) echo "     ($said)" ;; esac
 ok "games" python3 -I "$HERE/tests/games.py" "$HERE/bin/sekai-games"

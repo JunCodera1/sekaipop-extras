@@ -172,8 +172,10 @@ Column {
         Column {
             id: two
             readonly property bool home: root.book.kind === "drive"
-            visible: root.book.heading !== ""
+            readonly property bool web: root.book.kind === "network"
+            visible: root.book.heading !== "" || web
             x: one.width + 20; width: parent.width - x - (sheet.interactive ? 12 : 0); spacing: 8
+            NetCheck { visible: two.web; width: parent.width; net: root.book.net }
             Column {         // a program's windows
                 visible: (root.book.program?.titles.length ?? 0) > 0; width: parent.width; spacing: 6
                 Words { text: root.book.t("windows"); font { pixelSize: 15; bold: true } }
@@ -194,13 +196,13 @@ Column {
                 }
             }
             Item {
-                width: parent.width; height: 30
+                visible: !two.web; width: parent.width; height: 30
                 Words { width: parent.width - (again.visible ? again.width + 8 : 0); anchors.verticalCenter: parent.verticalCenter; text: root.book.heading; elide: Text.ElideLeft; font { pixelSize: 15; bold: true } }
                 Pill { id: again; visible: two.home && root.book.folders !== null; height: 28; anchors.right: parent.right; label: root.book.measuring ? root.hub.t("scanning") : root.book.t("again"); onClicked: root.book.walk() }
             }
             Pill { visible: two.home && !root.book.folders; width: parent.width; height: 40; main: true; opacity: root.book.measuring ? 0.6 : 1; label: root.book.t(root.book.measuring ? "looking" : "look"); onClicked: root.book.walk() }
             Words { visible: two.home && !root.book.folders; width: parent.width; wrapMode: Text.Wrap; text: root.book.t("looknote"); font.pixelSize: 12; opacity: 0.8 }
-            Words { visible: root.book.now !== null && root.book.rows.length === 0 && !two.home; text: root.book.t("quiet"); opacity: 0.8 }
+            Words { visible: root.book.now !== null && root.book.rows.length === 0 && !two.home && !two.web; text: root.book.t("quiet"); opacity: 0.8 }
             Repeater {
                 model: root.book.rows.length
                 Item {

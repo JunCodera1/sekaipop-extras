@@ -23,8 +23,8 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 - **Window list**: Alt+Tab shows every window with a preview, across workspaces. A quick tap switches straight to the last window. Resting the pointer in the top-left corner opens it too.
 - **Device panel**: plugging in a USB drive, memory card or Android phone shows a small card. Open a drive, remove it safely, browse a phone's files or mirror its screen.
 - **Game hub**: your games as cards. Play, close, see download progress and time played. Game mode frees memory while you play.
-- **Care**: which programs fill the memory, with a button to close them, and one button to clean up.
-- **Project board**: your git projects, what is not committed or pushed, one click to open them in your editor, and a button to run them.
+- **Care**: which programs fill the memory, with a button to close them, one button to clean up, and a check that says why the network is slow.
+- **Project board**: your git projects, what is not committed or pushed, one click to open them in your editor, a button to run them, and your week as a report.
 - **Miyu**, a chibi friend: sleeps when you leave, dances to your music, sweats when the laptop is hot.
 - **Sound effects** for login, windows, workspaces, notifications, screenshots, devices and the charger. They stay silent while a game or full-screen window is in front.
 - **Three-finger swipes** (optional): left/right changes workspace, up opens the window list, down closes it. Only for Hyprland running *inside* another compositor such as KWin; on its own, SekaiPop already has gestures.
@@ -80,7 +80,7 @@ Ctrl+Super+G shows your games as cards; the gamepad in the top bar shows the sam
 - Finds Steam games, [An Anime Game Launcher](https://github.com/an-anime-team/an-anime-game-launcher), Sleepy Launcher and [rok-linux](https://github.com/JunCodera1/rok-linux) by itself.
 - For the two launchers it opens the launcher's own window, so updates and settings are at hand.
 - Says so when the drive a game is on is not connected, instead of letting its launcher fail.
-- Counts the time played from now on (`~/.local/state/sekai-extras/playtime.json`).
+- Counts the time played from now on, for each day (your week is on the project board; `~/.local/state/sekai-extras/playtime.json`).
 - Keeps the computer from going to sleep by itself while a game runs or downloads. Closing the lid still puts it to sleep.
 - Close asks twice, then ends the game. Unsaved progress is lost.
 - **Game mode**, with a button in the hub, helps the game in front:
@@ -118,7 +118,18 @@ Ctrl+Super+X shows memory, drives, heat and battery, the open programs by size, 
 - **Remove safely** unmounts a USB drive and switches it off, never by force: if one of your programs still uses it, it names the program. A drive listed in `/etc/fstab` was mounted by the system, so your desktop asks for your password first.
 - Such a drive has two switches on its page: **mount it when plugged in** (a udev rule) and **remove it without a password** (a polkit rule). Each is one small file in `/etc` about that drive and your user only; turning the switch off deletes it (do that before you uninstall). The password goes to your desktop's own dialog, never to this program.
 - The graphics card is shown for NVIDIA only.
-- Costs almost nothing while closed: it reads two small files every 20 seconds.
+- Costs almost nothing while closed: it reads two small files every 20 seconds. While a game runs it also measures the delay, see below.
+
+### Why is the network slow?
+
+![Network page: the check found crowded 2.4 GHz Wi-Fi](docs/care-network.png)
+
+Press the network tile, then **Check now**. For about six seconds it looks at the Wi-Fi or cable, the router, the internet line and looking up names, and says in one sentence which of them is slow.
+
+- A router that ignores pings is not blamed when everything behind it is fine. If this computer itself fills the line, it names the program.
+- The chart shows the delay of the last five minutes; red marks are lost packets. It is also measured while a game runs, so after a stutter you can see whether it was the network.
+- **Reconnect**, and **Use 5 GHz** when you are on the 2.4 GHz radio of a network that has both. Both ask first, because they cut the network for a few seconds. They need NetworkManager.
+- What it sends: small packets to 1.1.1.1 (Cloudflare) and 8.8.8.8 (Google), made-up names below example.com to your own name server, and a request to `http://cp.cloudflare.com/generate_204`. Only while you check, while the network page is open, or (one packet to your router and one to 1.1.1.1 every three seconds) while a game runs. No speed test.
 
 ## Project board
 
@@ -127,6 +138,8 @@ Ctrl+Super+P lists your git projects, the one you worked on last first. Type to 
 ![Project board with sample projects](docs/projects.png)
 
 ![A sample project running, with its log](docs/projects-run.png)
+
+![The week: commits and play time on each day, and a list for a report](docs/week.png)
 
 - Red: commits that no remote has, or a project without a remote. Yellow: something not committed, or stashed. Teal: nothing waiting.
 - Commits that were rebased or reworded after pushing are recognised by their content and not counted.
@@ -138,6 +151,8 @@ Ctrl+Super+P lists your git projects, the one you worked on last first. Type to 
 - If it breaks, Miyu and a notification tell you, with the lines that say why. If its port was taken, you see by whom.
 - Commands that need keys, such as `flutter run`, open in a terminal. The others run as a service of your own (`sekai-run-….service`): they survive a restart of the shell and end when you log out. Their output goes to the journal.
 - **Ports** lists every open port, the program behind it, and whether other computers can reach it.
+- **Week** shows your commits in each project and the time played on each day, for this week, last week, this month or any days up to a year. Only commits written with your git address count, on the day you wrote them; merges, stashes and rebased copies do not. Other addresses of yours: `{"emails": ["me@work.example"]}` in `projects.json`.
+- **Copy report** puts those commits on the clipboard as a list, without prefixes such as `feat(shop):`. Untick a project to leave it out, or press its name to have only that one. In a terminal: `sekai-projects report 2026-12-21 2026-12-27`.
 - Shows everything in `~/projects` and similar folders. In `~`, `~/Documents` and `~/Desktop` it shows only projects with commits of yours, or with none yet. More folders: `~/.config/sekai-extras/projects.json`, for example `{"folders": ["~/work"]}`.
 
 ## Miyu
@@ -146,6 +161,7 @@ A small friend at the bottom of the screen. Click to pat, drag and she runs alon
 
 - Dances while music plays, sleeps after 3 minutes without you (15 with music), sweats when the processor reaches 90 °C, gets hungry below 15% battery.
 - Jumps for joy when a game has finished downloading.
+- Reminds you on Sunday evening that you can look at your week.
 - Hidden behind full-screen windows, and changes picture only a few times a second: about 0.2% of one processor core when calm, 1% when dancing.
 
 **Artwork**: Miyu Codex Pet by Ryu JaeHyun, from [codex-chibi-girl-pets](https://github.com/springtiger07/codex-chibi-girl-pets), unchanged, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The MIT license here does not cover it.
@@ -164,7 +180,7 @@ sekai-sound mute close          # or: unmute close
 
 ## Files it adds
 
-- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-projects`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
+- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-net`, `sekai-projects`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
 - `~/.config/quickshell/sekai-tabs/`: the window list, the panels and Miyu
 - `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`, `sekai-care/`, `sekai-projects/`: the bar entry. Show, hide or move it in Settings > Bar > Modules
 - `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`, `sekai-projects.desktop`
@@ -174,7 +190,7 @@ sekai-sound mute close          # or: unmute close
 
 ## Tested on
 
-One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far.
+One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far, and **Reconnect** and **Use 5 GHz** only with a stand-in for NetworkManager.
 
 Tests: `tests/run.sh`
 

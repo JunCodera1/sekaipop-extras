@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Where the network is slow: the Wi-Fi, the router, the line to the internet, or looking up names.
+
+  sekai-net check            measure for about six seconds and print what was found, as JSON
+  sekai-net watch            print the delay to the router and to the internet every three seconds, until stopped
+  sekai-net reconnect        connect again to the network you are on (cuts it for a few seconds)
+  sekai-net fast             move to the 5 GHz radio of the same Wi-Fi network, if there is one
+
+check and watch change nothing. They send a few small packets to 1.1.1.1 (Cloudflare) and 8.8.8.8 (Google); check also
+asks your own name server for made-up names below example.com and opens http://cp.cloudflare.com/generate_204, a page
+made for seeing whether the internet answers.
+"""
+import collections, concurrent.futures, http.client, json, os, random, re, socket, statistics, struct, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+CONFIG = (os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") + "/sekai-extras"
+AWAY = ("1.1.1.1", "8.8.8.8")
+PAGE = ("cp.cloudflare.com", "/generate_204")
+COUNT = 25          # packets to each place, five a second
+EVERY = 3           # seconds between two values of "watch"
+LOST = -1           # sent, and nothing came back
+
+
+def output(*args, seconds=5):
+    try:
+        return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=seconds, env={**os.environ, "LC_ALL": "C"}).stdout.decode(errors="replace")
+    except subprocess.TimeoutExpired as late:
+        return (late.stdout or b"").decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def lang():
+    return "vi" if (read(CONFIG + "/lang").strip() or os.environ.get("LANG", "")).startswith("vi") else "en"
+
+
+# ---- what is there ---------------------------------------------------------------------------------
+
+def route():
+    """(card, router) that packets to the internet really take; ("", "") without a connection."""
+    said = output("ip", "-4", "route", "get", AWAY[0])
+    card = re.search(r"\bdev (\S+)", said); router = re.search(r"\bvia ([\d.]+)", said)
+    return (card[1], router[1] if router else "") if card and "unreachable" not in said else ("", "")
+
+
+def link(card):
+    """What the card says about its connection."""
+    base = "/sys/class/net/" + card
+    if not os.path.exists(base + "/device"):
+        return {"kind": "tunnel"}                   # a VPN: what is below it cannot be seen from here
+    if not os.path.isdir(base + "/wireless"):
+        speed = read(base + "/speed").strip()
+        return {"kind": "wire", "rate": int(speed) if speed.isdigit() else 0}
+    said = output("iw", "dev", card, "link")
+    def number(pattern):
+        m = re.search(pattern, said)
+        return float(m[1]) if m else 0
+    return {"kind": "wifi", "level": int(number(r"signal: (-?\d+)")), "mhz": int(number(r"freq: ([\d.]+)")), "rate": round(number(r"tx bitrate: ([\d.]+)"))}
+
+
+def tries(card):
+    """(packets sent by radio, how often one had to be sent again) since the connection began."""
+    said = output("iw", "dev", card, "station", "dump")
+    return tuple(sum(int(n) for n in re.findall(rf"tx {w}:\s*(\d+)", said)) for w in ("packets", "retries"))
+
+
+def traffic(card):
+    m = re.search(rf"^\s*{re.escape(card)}:\s*(.*)", read("/proc/net/dev"), re.M)
+    words = m[1].split() if m else []
+    return (int(words[0]), int(words[8])) if len(words) > 8 else (0, 0)
+
+
+def talkers():
+    """{connection: (program, received, sent)}"""
+    found, key, name = {}, None, ""
+    for l in output("ss", "-tinpH", "state", "established").splitlines():
+        if not l[:1].isspace():
+            words = l.split(); key = tuple(words[2:4]); m = re.search(r'users:\(\("([^"]+)"', l); name = m[1] if m else ""
+        elif key and name and not re.match(r"(127\.|\[::1\])", key[1] if len(key) > 1 else ""):
+            got, sent = (re.search(w + r":(\d+)", l) for w in ("bytes_received", "bytes_acked"))
+            found[key] = (name, int(got[1]) if got else 0, int(sent[1]) if sent else 0)
+    return found
+
+
+def loudest(before, after, way):
+    sums = collections.Counter()
+    for key, now in after.items():
+        sums[now[0]] += max(0, now[way] - before.get(key, (0, 0, 0))[way])
+    return next((n for n, size in sums.most_common(1) if size > 1e6), "")
+
+
+def servers():
+    return re.findall(r"^nameserver\s+([\w.:%]+)", read("/etc/resolv.conf"), re.M)[:3]
+
+
+# ---- measuring -------------------------------------------------------------------------------------
+
+def ping(host, count=COUNT):
+    """{sent, lost (percent), usual, swing, worst} in milliseconds, or None if it could not be sent."""
+    said = output("ping", "-n", "-c", str(count), "-i", "0.2", "-W", "1", host, seconds=count * 0.2 + 3)
+    times = [float(t) for t in re.findall(r"time[=<]([\d.]+)", said)]
+    m = re.search(r"(\d+) packets transmitted", said)
+    sent = int(m[1]) if m else 0
+    if not sent:
+        return None
+    return summary(times, sent)
+
+
+def summary(times, sent):
+    return {"sent": sent, "lost": round(100 * (sent - min(sent, len(times))) / sent), "usual": round(statistics.median(times), 1) if times else 0,
+            "swing": round(statistics.mean(abs(a - b) for a, b in zip(times, times[1:])), 1) if len(times) > 1 else 0, "worst": round(max(times), 1) if times else 0}
+
+
+def knock(host=AWAY[0], port=443, seconds=1.5):
+    """Milliseconds until a connection is answered. Networks that swallow pings still answer this."""
+    start = time.monotonic()
+    try:
+        socket.create_connection((host, port), seconds).close()
+        return round((time.monotonic() - start) * 1000, 1)
+    except OSError:
+        return LOST
+
+
+def ask(server, seconds=1.5):
+    """Milliseconds for looking up a name that nobody has remembered."""
+    number = random.randrange(65536); name = f"x{random.getrandbits(48):x}.example.com"
+    question = struct.pack(">HHHHHH", number, 0x100, 1, 0, 0, 0) + b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0\0\1\0\1"
+    start = time.monotonic()
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in server else socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(seconds); s.connect((server, 53)); s.send(question)
+            while True:
+                answer = s.recv(4096)
+                if len(answer) > 11 and answer[:2] == question[:2]:
+                    # "no such name" is an answer too
+                    return round((time.monotonic() - start) * 1000, 1) if answer[3] & 15 in (0, 3) else LOST
+    except OSError:
+        return LOST
+
+
+def names(server):
+    times = []
+    for _ in range(4):
+        times.append(ask(server))
+        if times[-2:] == [LOST, LOST]:
+            break
+    good = [t for t in times if t != LOST]
+    return {"server": server, "lost": round(100 * (1 - len(good) / len(times))), "usual": round(statistics.median(good), 1) if good else 0}
+
+
+def web():
+    """ok, portal (something else answered: a sign-in page) or none."""
+    try:
+        c = http.client.HTTPConnection(PAGE[0], timeout=4); c.request("GET", PAGE[1], headers={"User-Agent": "sekai-net"}); r = c.getresponse(); c.close()
+        return "ok" if r.status == 204 else "portal" if r.status in (200, 301, 302, 303, 307, 308, 511) else "none"
+    except (OSError, http.client.HTTPException):
+        return "none"
+
+
+def measure():
+    card, router = route()
+    if not card:
+        return {"card": "", "link": {"kind": "none"}}
+    m = {"card": card, "link": link(card)}
+    wifi = m["link"]["kind"] == "wifi"; start = time.monotonic(); moved = traffic(card); before = talkers(); radio = tries(card) if wifi else (0, 0)
+    with concurrent.futures.ThreadPoolExecutor(10) as pool:
+        near = pool.submit(ping, router) if router else None
+        far = [pool.submit(ping, h) for h in AWAY]; dns = [pool.submit(names, s) for s in servers()]; page = pool.submit(web); door = pool.submit(knock)
+        m["router"] = near.result() if near else None
+        # the better of the two: one of them may be blocked or far away
+        m["away"] = min((f.result() for f in far if f.result()), key=lambda p: (p["lost"], p["usual"]), default=None)
+        m["names"] = [d.result() for d in dns]; m["web"] = page.result(); m["knock"] = door.result()
+    passed = time.monotonic() - start; now = traffic(card); after = talkers()
+    m["down"], m["up"] = (max(0, round((n - w) / passed)) for n, w in zip(now, moved))
+    m["who"] = loudest(before, after, 1 if m["down"] >= m["up"] else 2)
+    if wifi:
+        sent, again = (n - w for n, w in zip(tries(card), radio))
+        m["again"] = round(100 * again / sent) if sent >= 100 and again >= 0 else 0
+    return m
+
+
+# ---- what it means ---------------------------------------------------------------------------------
+
+def poor(p, usual, swing):
+    """Slow, uneven or losing packets. One lost packet of 25 is no news."""
+    return p is not None and p["lost"] < 100 and (p["lost"] >= 8 or p["usual"] >= usual or p["swing"] >= swing)
+
+
+def judge(m):
+    """(what to say first, {step: good, poor, bad or unknown})."""
+    kind = m["link"]["kind"]
+    if kind == "none":
+        return "offline", {}
+    near, far = m["router"], m["away"]; dns = m["names"]
+    answers = lambda p: p is not None and p["lost"] < 100
+    out = answers(far) or m["knock"] != LOST or m["web"] == "ok"
+    weak = kind == "wifi" and m["link"]["level"] <= -70
+    steps = {"link": "bad" if kind == "wifi" and m["link"]["level"] <= -80 else "poor" if weak else "good",
+             "router": "unknown" if not answers(near) else "poor" if poor(near, 25, 15) else "good",
+             "away": "bad" if not out else "unknown" if not answers(far) else "poor" if poor(far, 120, 30) else "good",
+             "names": "unknown" if not dns else "bad" if all(d["lost"] == 100 for d in dns) else "poor" if dns[0]["lost"] >= 50 or dns[0]["usual"] >= 300 else "good"}
+    if m["web"] == "portal":
+        return "portal", {**steps, "away": "bad"}
+    if not out:
+        if near is not None and not answers(near):
+            return "norouter", {**steps, "router": "bad"}
+        return "noline", steps
+    if steps["names"] == "bad":
+        # what is farther away being fine means that the way there is fine
+        return "namesdown", steps
+    if steps["away"] == "poor":
+        if m["down"] >= 2e6 or m["up"] >= 5e5:
+            return "busy", steps
+        # many routers answer pings late or not at all: they are to blame only when what lies behind them is slow too
+        if steps["router"] == "poor":
+            return ("weak" if weak else "crowded" if 0 < m["link"]["mhz"] < 3000 else "air") if kind == "wifi" else "router", steps
+        return "line", steps
+    if steps["router"] == "poor":
+        if kind == "wifi" and answers(far) and near["swing"] >= 15 and far["swing"] >= 15 and steps["names"] == "good" and not weak:
+            return "uneven", steps                  # too little to notice on a page, enough for a game
+        steps["router"] = "good"
+    if steps["names"] == "poor":
+        return "namesslow", steps
+    if steps["link"] != "good":
+        return "faint", steps
+    if steps["away"] == "unknown":
+        return "silent", steps
+    return "good", steps
+
+
+# ---- NetworkManager --------------------------------------------------------------------------------
+
+def fields(line):
+    """One line of "nmcli -t": parts between ":", where a ":" inside a part is written "\\:"."""
+    return [re.sub(r"\\(.)", r"\1", p) for p in re.findall(r"((?:\\.|[^:\\])*)(?::|$)", line)]
+
+
+def profile(card):
+    """The id of the connection in use on this card. "" if NetworkManager does not run it."""
+    for l in output("nmcli", "-t", "-f", "DEVICE,UUID", "connection", "show", "--active").splitlines():
+        f = fields(l)
+        if f[0] == card and len(f) > 1:
+            return f[1]
+    return ""
+
+
+def faster(card, scan=False):
+    """The strongest 5 or 6 GHz radio of the network I am on, while I am on a 2.4 GHz one."""
+    found = [f for f in (fields(l) for l in output("nmcli", "-t", "-f", "IN-USE,BSSID,SSID,FREQ,SIGNAL", "device", "wifi", "list", "ifname", card, "--rescan", "yes" if scan else "no", seconds=15).splitlines()) if len(f) >= 5]
+    here = next((f for f in found if f[0].strip() == "*"), None)
+    def mhz(f):
+        return int((re.match(r"\d+", f[3]) or ["0"])[0])
+    if not here or not here[2] or not 0 < mhz(here) < 3000:
+        return None
+    best = max((f for f in found if f[2] == here[2] and mhz(f) > 4900 and f[4].isdigit() and int(f[4]) >= 40), key=lambda f: int(f[4]), default=None)
+    return {"id": best[1], "signal": int(best[4])} if best else None
+
+
+def mendable():
+    """(card, id of its connection) that NetworkManager can connect again; the id is "" when the card is not connected."""
+    card, _ = route()
+    if card and link(card)["kind"] in ("wifi", "wire"):
+        uuid = profile(card)
+        return (card, uuid) if uuid else ("", "")
+    # no way out, or only a VPN's: the first card that is connected, else one that could be
+    cards = [f for f in (fields(l) for l in output("nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device").splitlines()) if len(f) > 2 and f[1] in ("wifi", "ethernet")]
+    for f in cards:
+        if f[2].startswith("connect") and profile(f[0]):
+            return f[0], profile(f[0])
+    return next(((f[0], "") for f in cards if f[2] == "disconnected"), ("", ""))
+
+
+def connect(fast):
+    card, uuid = mendable()
+    if not card:
+        return "unmanaged"
+    target = faster(card) if fast else None
+    if fast and not target:
+        return "nofast"
+    # one step, not "down" and "up": if it fails, NetworkManager goes back to connecting by itself
+    r = subprocess.run(["nmcli", "--wait", "25", "connection", "up"] + (["uuid", uuid] if uuid else []) + ["ifname", card] + (["ap", target["id"]] if target else []),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
+    return "connected" if r.returncode == 0 else "failed"
+
+
+# ---- verbs -----------------------------------------------------------------------------------------
+
+def check():
+    m = measure(); code, steps = judge(m)
+    m.update(lang=lang(), code=code, steps=steps, time=int(time.time()), again=m.get("again", 0))
+    m["managed"] = bool(mendable()[0])
+    # looking around for other radios disturbs the measurement, so it comes after it
+    m["fast"] = faster(m["card"], True) if m["link"]["kind"] == "wifi" and 0 < m["link"]["mhz"] < 3000 else None
+    print(json.dumps(m))
+    return 0
+
+
+def once(host):
+    m = re.search(r"time[=<]([\d.]+)", output("ping", "-n", "-c", "1", "-W", "1", host, seconds=2))
+    return float(m[1]) if m else LOST
+
+
+def watch():
+    answered = {}; silent = collections.Counter(); start = time.monotonic(); n = 0
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        while True:
+            _, router = route()
+            near = pool.submit(once, router) if router else None; far = pool.submit(once, AWAY[0]).result(); near = near.result() if near else None
+            if near is not None:
+                answered[router] = answered.get(router) or near != LOST
+                near = near if answered[router] else None               # it never answers pings: that is no loss
+            answered["away"] = answered.get("away") or far != LOST; silent["away"] = 0 if far != LOST else silent["away"] + 1
+            if not answered["away"] and silent["away"] > 2:
+                far = knock()                                           # pings are blocked here
+            print(json.dumps({"lang": lang(), "router": near, "away": far}), flush=True)
+            n += 1; time.sleep(max(0.2, start + n * EVERY - time.monotonic()))
+
+
+def main(args):
+    if args == ["check"]:
+        return check()
+    if args == ["watch"]:
+        try:
+            watch()
+        except (KeyboardInterrupt, BrokenPipeError):
+            os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        return 0
+    if args in (["reconnect"], ["fast"]):
+        code = connect(args == ["fast"])
+        print(json.dumps({"ok": code == "connected", "code": code}))
+        return 0 if code == "connected" else 1
+    print(__doc__.strip())
+    return 0 if args and args[0] in ("-h", "--help", "help") else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

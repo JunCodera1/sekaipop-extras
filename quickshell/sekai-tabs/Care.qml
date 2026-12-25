@@ -16,11 +16,12 @@ Scope {
     property var games: null         // GameState: knows which game was forgotten
     property bool open: false
 
-    function toggle() { if (open) { open = false; return } hub.reset(); hub.measure(); book.forget(); book.go(""); open = true }
+    function toggle() { if (open) { open = false; return } hub.reset(); hub.measure(); book.forget(); web.forget(); book.go(""); open = true }
     function unseen(p) { return book.unseen(p) }
 
     CareState { id: hub; looking: root.open }
-    CareBook { id: book; hub: root.ctl; games: root.games }
+    NetState { id: web; looking: root.open && book.kind === "network"; playing: (root.games?.items ?? []).some(g => g.state === "playing") }
+    CareBook { id: book; hub: root.ctl; games: root.games; net: web }
     GlobalShortcut { appid: "sekai-tabs"; name: "care"; onPressed: root.toggle() }
     IpcHandler {
         target: "care"

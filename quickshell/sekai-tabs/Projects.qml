@@ -1,5 +1,5 @@
 // The project board: every project on the left, the chosen one on the right with what is not saved yet and the
-// ways to open and run it. Uses ProjectState.qml and ProjectRun.qml.
+// ways to open and run it. Uses ProjectState.qml, ProjectRun.qml and ProjectWeek.qml.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -18,13 +18,14 @@ Scope {
     property string word: ""         // in the search field
     property string typed: ""        // the same, with letters an input method is still putting together
     property bool harbour: false     // the open ports instead of a project
+    property bool week: false        // what was done on each day instead of the projects
     property string folder: ""       // the chosen working folder of the project
     property string chosen: ""       // by path, so a new order never moves the choice
     readonly property var list: (more ? hub.items : hub.shown).filter(hub.find(typed))
     readonly property int index: Math.max(0, list.findIndex(p => p.path === chosen))
     readonly property var project: list[index] ?? null
 
-    function toggle() { if (open) { open = false; return } hub.reset(); word = ""; typed = ""; more = false; harbour = false; folder = ""; chosen = hub.shown[0]?.path ?? ""; hub.look(); open = true }
+    function toggle() { if (open) { open = false; return } hub.reset(); word = ""; typed = ""; more = false; harbour = false; week = false; folder = ""; chosen = hub.shown[0]?.path ?? ""; hub.look(); open = true }
     function move(d) { if (list.length) chosen = list[Math.max(0, Math.min(list.length - 1, index + d))].path }
 
     onChosenChanged: { folder = ""; harbour = false }
@@ -38,6 +39,7 @@ Scope {
         function choose(path: string): void { root.chosen = path }
         function status(): string { return "open=" + root.open + " chosen=" + (root.project?.short ?? "") + " | " + root.list.map(p => p.short + ": " + hub.status(p)).join(" | ") + " || " + hub.runs.map(r => r.command + ": " + hub.runWords(r)).join(" | ") }
         function ports(): void { hub.lookAtPorts(); root.harbour = !root.harbour }
+        function week(): void { if (!root.open) root.toggle(); root.week = !root.week }
     }
 
     component Words: Text { color: root.navy; textFormat: Text.PlainText; elide: Text.ElideRight; font.pixelSize: 13 }
@@ -115,10 +117,15 @@ Scope {
                         Pill {
                             id: harbour
                             anchors { right: field.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                            main: root.harbour; label: hub.t("ports"); onClicked: { hub.lookAtPorts(); root.harbour = !root.harbour }
+                            main: root.harbour && !root.week; label: hub.t("ports"); onClicked: { hub.lookAtPorts(); root.harbour = root.week || !root.harbour; root.week = false }
                         }
                         Pill {
+                            id: days
                             anchors { right: harbour.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                            main: root.week; label: hub.t("week"); onClicked: root.week = !root.week
+                        }
+                        Pill {
+                            anchors { right: days.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
                             visible: hub.hidden.length > 0; main: root.more; label: hub.t("hiddens", hub.hidden.length); onClicked: root.more = !root.more
                         }
                         Rectangle {
@@ -132,9 +139,13 @@ Scope {
                                 focus: true; clip: true; verticalAlignment: TextInput.AlignVCenter; color: root.navy; selectionColor: root.teal; selectedTextColor: root.navy; font.pixelSize: 14
                                 text: root.word
                                 onTextEdited: root.word = text
-                                onDisplayTextChanged: { if (root.typed !== displayText) { root.typed = displayText; root.chosen = "" } }
+                                onDisplayTextChanged: { if (root.typed !== displayText) { root.typed = displayText; root.chosen = ""; root.week = false } }
                                 Keys.onPressed: e => {
                                     e.accepted = true
+                                    if (root.week && [Qt.Key_Escape, Qt.Key_Left, Qt.Key_Right, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Up, Qt.Key_Down].includes(e.key)) {
+                                        if (e.key === Qt.Key_Escape) root.week = false; else if (e.key === Qt.Key_Left) diary.turn(-1); else if (e.key === Qt.Key_Right) diary.turn(1)
+                                        return
+                                    }
                                     if (e.key === Qt.Key_Escape) { if (text) root.word = ""; else root.open = false }
                                     else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { if (e.isAutoRepeat || !root.project) return; if (e.modifiers & Qt.ControlModifier) runner.start(); else hub.open(root.project, "", sheet.tree?.path) }
                                     else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) root.move(1)
@@ -149,6 +160,7 @@ Scope {
 
                     ListView {
                         id: rows
+                        visible: !root.week
                         x: 24; anchors { top: head.bottom; topMargin: 16; bottom: foot.top; bottomMargin: 10 }
                         width: 400; spacing: 8; clip: true; boundsBehavior: Flickable.StopAtBounds
                         model: root.list.length
@@ -176,13 +188,13 @@ Scope {
                         }
                     }
                     Words {
-                        anchors.centerIn: rows; visible: root.list.length === 0; opacity: 0.7; font.pixelSize: 15
+                        anchors.centerIn: rows; visible: root.list.length === 0 && !root.week; opacity: 0.7; font.pixelSize: 15
                         text: hub.t(hub.items.length && root.typed ? "nomatch" : hub.failed ? "broke" : hub.ready ? "none" : "looking")
                     }
 
                     Rectangle {
                         anchors { left: rows.right; leftMargin: 16; right: parent.right; rightMargin: 24; top: rows.top; bottom: rows.bottom }
-                        visible: root.project !== null && !root.harbour
+                        visible: root.project !== null && !root.harbour && !root.week
                         radius: 20; color: "white"; border { width: 2; color: root.line }
                         Flickable {
                             id: sheet
@@ -269,7 +281,7 @@ Scope {
                     }
                     Rectangle {
                         anchors { left: rows.right; leftMargin: 16; right: parent.right; rightMargin: 24; top: rows.top; bottom: rows.bottom }
-                        visible: root.harbour; radius: 20; color: "white"; border { width: 2; color: root.line }
+                        visible: root.harbour && !root.week; radius: 20; color: "white"; border { width: 2; color: root.line }
                         Words { x: 18; y: 16; text: hub.t("openports"); font { pixelSize: 21; bold: true } }
                         Words { anchors.centerIn: parent; visible: hub.ports.length === 0; text: hub.t("noports"); opacity: 0.7 }
                         ListView {
@@ -289,7 +301,12 @@ Scope {
                             }
                         }
                     }
-                    Words { id: foot; anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 16 } text: hub.t("hint"); opacity: 0.65; font.pixelSize: 12 }
+                    ProjectWeek {
+                        id: diary
+                        visible: root.week; hub: root.ctl
+                        anchors { left: rows.left; right: parent.right; rightMargin: 24; top: rows.top; bottom: rows.bottom }
+                    }
+                    Words { id: foot; anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 16 } text: root.week ? diary.t("hint") : hub.t("hint"); opacity: 0.65; font.pixelSize: 12 }
                 }
             }
         }

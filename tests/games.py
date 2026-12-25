@@ -72,6 +72,7 @@ try:
     look(3); look(3)
     assert look(3)["own"]["seconds"] == 9
     assert look(5000)["own"]["seconds"] == 18                       # a long gap is not play time
+    assert sum(w.times["own"]["days"].values()) == 18 and list(w.times["own"]["days"])[-1] == hub.time.strftime("%Y-%m-%d")
     front = [{1}]; hub.front_program = lambda: front[0]
     assert look(20)["own"]["unseen"] == 0
     front[0] = {77}; look(20); assert look(3600)["own"]["unseen"] == 3600      # open for an hour behind something else
