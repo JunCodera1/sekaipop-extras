@@ -16,6 +16,7 @@ import Quickshell.Services.UPower
 Scope {
     id: root
     property var games: null         // GameState
+    property var care: null          // CareState
     readonly property bool vi: games?.vi ?? false
     readonly property color navy: "#4B4A6E"
     readonly property string home: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/sekai-extras"
@@ -36,6 +37,8 @@ Scope {
         back: [["Welcome back!", "You're back!"], ["Mừng bạn quay lại!", "Bạn về rồi!"]],
         late: [["It's late… sleep soon?", "Yawn… still up?"], ["Khuya rồi, ngủ thôi~", "Oáp… chưa ngủ hả?"]],
         hot: [["So hot…"], ["Nóng quá…"]], hungry: [["Hungry… plug me in?"], ["Đói pin rồi, cắm sạc nha?"]],
+        full: [["I can hardly move… Ctrl+Super+X?", "Memory is almost full!"], ["Chật quá… bấm Ctrl+Super+X nha?", "RAM sắp đầy rồi!"]],
+        forgot: [["%1 is still open. Forgot it?"], ["%1 vẫn mở kìa, quên tắt hả?"]],
         ready: [["%1 is ready!"], ["%1 tải xong rồi!"]], bye: [["Ctrl+Super+C to call me back!"], ["Ctrl+Super+C để gọi mình lại nha!"]], hello: [["Hi there!"], ["Chào bạn!"]]
     })
     function say(key, name) {
@@ -49,6 +52,21 @@ Scope {
     onAwayChanged: if (!away) { const h = new Date().getHours(); cheer("wave", h < 5 ? "late" : "back") }
     onHotChanged: if (hot) say("hot")
     onHungryChanged: if (hungry) say("hungry")
+    // memory about to run out: once, and again only after an hour
+    property real toldFull: 0
+    readonly property bool full: (care?.tight ?? false) && !away
+    onFullChanged: if (full && Date.now() - toldFull > 3600e3) { toldFull = Date.now(); say("full") }
+    // a game nobody has looked at for an hour: once, until it has been looked at again
+    property var told: ({})
+    function remind() {
+        const next = {}
+        for (const g of games?.items ?? []) {
+            if (!(g.unseen >= 3600)) continue
+            if (told[g.id]) next[g.id] = true
+            else if (!away && visible && line === "") { next[g.id] = true; say("forgot", g.name) }
+        }
+        told = next
+    }
     Timer { id: hush; onTriggered: root.line = "" }
     Timer { id: calm; interval: 1800; onTriggered: root.cheering = "" }
     Connections {
@@ -63,6 +81,7 @@ Scope {
                 now[g.id] = g.state === "partial" && was === "downloading" ? was : g.state
             }
             before = now
+            root.remind()
         }
     }
 

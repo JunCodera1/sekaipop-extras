@@ -1,0 +1,9 @@
+{
+    "id": "sekai-care",
+    "name": "Care",
+    "version": "1.0.0",
+    "api": 1,
+    "description": "What makes the computer slow: programs by memory, with a button to close them.",
+    "icon": "health_and_safety",
+    "bar": { "label": "Care", "icon": "health_and_safety" }
+}

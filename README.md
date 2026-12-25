@@ -12,15 +12,18 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 
 ![Game hub with four sample games](docs/games.png)
 
+![Care panel: memory, drives, open programs, cleaning](docs/care.png)
+
 ![Miyu: calm, dancing, asleep, too hot](docs/chibi.png)
 
-*Sample windows, devices and games.*
+*Sample windows, devices, games and numbers.*
 
 ## What you get
 
 - **Window list**: Alt+Tab shows every window with a preview, across workspaces. A quick tap switches straight to the last window. Resting the pointer in the top-left corner opens it too.
 - **Device panel**: plugging in a USB drive, memory card or Android phone shows a small card. Open a drive, remove it safely, browse a phone's files or mirror its screen.
 - **Game hub**: your games as cards. Play, close, see download progress and time played.
+- **Care**: which programs fill the memory, with a button to close them, and one button to clean up.
 - **Miyu**, a chibi friend: sleeps when you leave, dances to your music, sweats when the laptop is hot.
 - **Sound effects** for login, windows, workspaces, notifications, screenshots, devices and the charger. They stay silent while a game or full-screen window is in front.
 - **Three-finger swipes** (optional): left/right changes workspace, up opens the window list, down closes it. Only for Hyprland running *inside* another compositor such as KWin; on its own, SekaiPop already has gestures.
@@ -55,6 +58,7 @@ This adds a udev rule that lets the person signed in at the computer read the to
 | Ctrl+Super+D | Device panel, also in the application menu as "Devices" |
 | USB sign in the top bar | The same devices in a card under the bar |
 | Ctrl+Super+G | Game hub, also in the application menu |
+| Ctrl+Super+X | Care panel, also in the application menu |
 | Ctrl+Super+C | Miyu on or off |
 | Ctrl+Super+M | All sounds on or off |
 
@@ -89,6 +93,27 @@ Your own picture: `~/.config/sekai-extras/covers/ID.png` (or jpg, webp). Your ow
 
 `exe` is the program's file name, used to see that it is running. `sekai-games list` prints the ids.
 
+## Care
+
+Ctrl+Super+X shows memory, drives, heat and battery, the open programs by size, and what can be cleaned. The sign in the top bar lights up when memory is almost full.
+
+![Processor page: the last five minutes, every thread, who keeps it busy](docs/care-processor.png)
+
+![Page of a USB drive: state, speed, who uses it, big folders, permissions](docs/care-drive.png)
+
+- **Close** asks a program to close, like its own close button, so it can still ask about unsaved work. Only if it stays open does the button become **Force**. Both need a second press.
+- A program counts with everything it started: a browser with its tabs, a Windows game with Wine. The desktop itself is never offered.
+- A game nobody has looked at for an hour gets a red frame, and Miyu mentions it.
+- **Clean** empties only what is ticked, from a fixed list: picture previews, browser caches (only while that browser is closed), download caches of programming tools, and the trash. Nothing is cleaned by itself, and links are never followed.
+- Left alone on purpose: the pacman cache (you need it to go back to an older package), shader caches (games stutter without them), and anything else in `~/.cache`.
+- Press a tile or a program for its own page: the last five minutes as a line, every processor thread, who uses the memory, the processor or the video memory, battery health, network and drive speed, the parts and windows of a program.
+- The page of the system drive measures the big files and folders in your home when you ask for it. It only looks.
+- A plugged-in drive also shows its USB speed, errors, how long it has been connected, how much was written, and which of your programs still use it: look there before you pull it out.
+- **Remove safely** unmounts a USB drive and switches it off, never by force: if one of your programs still uses it, it names the program. A drive listed in `/etc/fstab` was mounted by the system, so your desktop asks for your password first.
+- Such a drive has two switches on its page: **mount it when plugged in** (a udev rule) and **remove it without a password** (a polkit rule). Each is one small file in `/etc` about that drive and your user only; turning the switch off deletes it (do that before you uninstall). The password goes to your desktop's own dialog, never to this program.
+- The graphics card is shown for NVIDIA only.
+- Costs almost nothing while closed: it reads two small files every 20 seconds.
+
 ## Miyu
 
 A small friend at the bottom of the screen. Click to pat, drag and she runs along, right-click to send her away, Ctrl+Super+C to call her back.
@@ -113,10 +138,10 @@ sekai-sound mute close          # or: unmute close
 
 ## Files it adds
 
-- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
+- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
 - `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`, `DeviceState.qml`, `DeviceList.qml`, `Games.qml`, `GameState.qml`, `GameCover.qml`, `Chibi.qml`, `ChibiSprite.qml`, `chibi/`
-- `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`: the bar entry. Show, hide or move it in Settings > Bar > Modules
-- `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`
+- `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`, `sekai-care/`: the bar entry. Show, hide or move it in Settings > Bar > Modules
+- `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, and one line in `custom/keybinds.lua` that loads it
 - `~/.local/share/sekai-sounds/` (kept when you uninstall)
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, only with `swipe on`

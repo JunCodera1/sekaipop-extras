@@ -45,7 +45,8 @@ ShellRoot {
 
     Devices {}
     Games { id: gameHub }
-    Chibi { games: gameHub.ctl }
+    Care { id: care; games: gameHub.ctl }
+    Chibi { games: gameHub.ctl; care: care.ctl }
 
     Timer { id: showLater; interval: 130; onTriggered: if (root.open) root.shown = true }
 

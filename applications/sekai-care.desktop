@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Care
+Comment=See what slows the computer down, close programs, clean up
+Comment[vi]=Xem máy nặng vì đâu, tắt app, dọn dẹp
+Exec=sekai-care panel
+Icon=utilities-system-monitor
+Categories=System;Monitor;
+Keywords=memory;ram;clean;cache;don dep;cham may;
+OnlyShowIn=Hyprland;

@@ -71,6 +71,10 @@ try:
     look(3); look(3)
     assert look(3)["own"]["seconds"] == 9
     assert look(5000)["own"]["seconds"] == 18                       # a long gap is not play time
+    front = [{1}]; hub.front_program = lambda: front[0]
+    assert look(20)["own"]["unseen"] == 0
+    front[0] = {77}; look(20); assert look(3600)["own"]["unseen"] == 3600      # open for an hour behind something else
+    front[0] = {1}; assert look(20)["own"]["unseen"] == 0
     table.clear()
     table.update({5: (1, ["/s/reaper", "SteamLaunch", "AppId=10"]), 6: (5, ["wine", "game"]), 7: (1, ["bash", "AppId=10"])})
     assert look(3)["steam-10"]["state"] == "playing" and hub.pids_of(hub.games()["steam-10"], table) == {5, 6}
@@ -103,7 +107,7 @@ try:
     try: w.run()
     except KeyboardInterrupt: pass
     assert len(looks) == 2
-    w.flush(); assert json.load(open(hub.TIMES))["own"]["seconds"] == 18
+    w.flush(); assert json.load(open(hub.TIMES))["own"]["seconds"] == 54
     print("ok")
 finally:
     subprocess.run(["pkill", "-f", home + "/bin/Own.exe"])

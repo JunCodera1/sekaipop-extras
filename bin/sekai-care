@@ -1,0 +1,773 @@
+#!/usr/bin/env python3
+"""What makes the computer slow or full, and what can be done about it, for the SekaiPop care panel.
+
+  sekai-care look              print memory, drives, temperature, battery and open programs once, as JSON
+  sekai-care watch             the same every few seconds, one line each, until nobody reads it
+  sekai-care scan              measure what can be cleaned
+  sekai-care unplug DRIVE [ask]             unmount a USB drive and switch it off, if no program of yours uses it
+  sekai-care allow DRIVE unplug|mount on|off   may I unplug it without a password; is it mounted when plugged in
+  sekai-care folders [DRIVE]   measure the big folders in your home, or on a mounted drive
+  sekai-care clean ID...       empty these; only the names that scan prints are understood, never a path
+  sekai-care close ID          ask a program to close, as its close button does
+  sekai-care close ID force    end it; unsaved work is lost
+  sekai-care panel             open or close the panel
+
+Nothing is closed or cleaned by itself.
+"""
+import glob, importlib.machinery, importlib.util, json, os, pwd, re, shutil, signal, stat, subprocess, sys, time
+
+HOME = os.path.realpath(os.path.expanduser("~"))
+CACHE = HOME + "/.cache"
+PROC = "/proc"
+SYS = os.environ.get("SEKAI_SYS") or "/sys"
+EVERY = 3               # seconds between looks while the panel is open
+COUNT_EVERY = 12        # seconds between memory counts: they cost more
+SHELLS = {"sh", "bash", "zsh", "fish", "dash", "nu", "tmux", "tmux: server", "screen", "login", "su", "sudo"}
+# never offered for closing: without these there is no desktop
+DESKTOP = {"systemd", "hyprland", "start-hyprland", "kwin_wayland", "xwayland", "qs", "quickshell", "fcitx5", "pipewire", "wireplumber",
+           "pipewire-pulse", "dbus-broker", "dbus-broker-launch", "dbus-daemon", "gnome-keyring-daemon", "ksecretd", "mpvpaper", "easyeffects",
+           "sddm", "kdeconnectd", "hypridle", "hyprsunset", "polkit-kde-authentication-agent-1"}
+# without a window, but known to be big, forgotten and safe to end
+BACKGROUND = {"java", "node", "ollama", "dotnet", "qemu-system-x86_64", "deno", "bun"}
+
+sys.dont_write_bytecode = True
+_loader = importlib.machinery.SourceFileLoader("sekai_games", os.path.join(os.path.dirname(os.path.realpath(__file__)), "sekai-games"))
+games = importlib.util.module_from_spec(importlib.util.spec_from_loader("sekai_games", _loader))
+_loader.exec_module(games)
+read, base, lang = games.read, games.base, games.lang
+
+
+def number(text, default=0):
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return default
+
+
+# ---- the computer ----------------------------------------------------------------------------------
+
+def output(*command):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=4, env={**os.environ, "LC_ALL": "C"}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def memory():
+    info = {k: int(v) * 1024 for k, v in re.findall(r"^(\w+):\s+(\d+) kB", read(PROC + "/meminfo"), re.M)}
+    waiting = re.search(r"^some avg10=\S+ avg60=([\d.]+)", read(PROC + "/pressure/memory"), re.M)
+    def of(*names):
+        return sum(info.get(n, 0) for n in names)
+    return {"total": of("MemTotal"), "available": of("MemAvailable"), "free": of("MemFree"), "cache": max(0, of("Cached", "Buffers", "SReclaimable") - of("Shmem")),
+            "swap": of("SwapTotal"), "swapped": of("SwapTotal") - of("SwapFree"), "waiting": float(waiting[1]) if waiting else 0}
+
+
+def temperature():
+    for spot in sorted(glob.glob(SYS + "/class/hwmon/hwmon*")):
+        if read(spot + "/name").strip() in ("k10temp", "coretemp", "zenpower", "cpu_thermal"):
+            return round(number(read(spot + "/temp1_input").strip()) / 1000)
+    return 0
+
+
+def fans():
+    found = (number(read(f).strip()) for f in sorted(glob.glob(SYS + "/class/hwmon/hwmon*/fan*_input")))
+    return [n for n in found if n > 0]
+
+
+def battery():
+    for spot in sorted(glob.glob(SYS + "/class/power_supply/BAT*")):
+        def value(name):
+            return number(read(f"{spot}/{name}").strip())
+        volts = value("voltage_now") / 1e6
+        def energy(name):                   # some batteries count charge instead
+            return value("energy_" + name) / 1e6 or value("charge_" + name) / 1e6 * volts
+        now, full, new = energy("now"), energy("full"), energy("full_design")
+        watts = value("power_now") / 1e6 or abs(value("current_now")) / 1e6 * volts
+        state = read(spot + "/status").strip()
+        left = (now if state == "Discharging" else full - now if state == "Charging" else 0) / watts * 3600 if watts > 0.5 else 0
+        return {"percent": value("capacity"), "charging": state in ("Charging", "Full", "Not charging"), "watts": round(watts, 1), "health": round(100 * full / new) if new else 0,
+                "now": round(now, 1), "full": round(full, 1), "new": round(new, 1), "cycles": value("cycle_count"), "volts": round(volts, 1), "left": int(left)}
+    return None
+
+
+def graphics():
+    """The NVIDIA card, and {pid: its memory}. Others are not asked: some of them do not like it."""
+    if not shutil.which("nvidia-smi"):
+        return None, {}
+    line = output("nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.gr", "--format=csv,noheader,nounits").splitlines()
+    part = [x.strip() for x in line[0].split(",")] if line else []
+    if len(part) != 7:
+        return None, {}
+    def value(text):
+        try:
+            return float(text)
+        except ValueError:
+            return 0
+    held = {}
+    for row in output("nvidia-smi", "pmon", "-s", "m", "-c", "1").splitlines():
+        word = row.split()
+        if len(word) > 3 and word[0].isdigit() and word[1].isdigit():
+            held[int(word[1])] = number(word[3]) * 1024 * 1024
+    return {"name": part[0], "use": value(part[1]), "used": int(value(part[2]) * 1048576), "total": int(value(part[3]) * 1048576),
+            "temperature": round(value(part[4])), "watts": round(value(part[5]), 1), "mhz": round(value(part[6]))}, held
+
+
+def network():
+    """Real network cards: {name: (received, sent)}."""
+    result = {}
+    for line in read(PROC + "/net/dev").splitlines()[2:]:
+        name, _, rest = line.partition(":"); name = name.strip(); word = rest.split()
+        if os.path.exists(f"{SYS}/class/net/{name}/device") and read(f"{SYS}/class/net/{name}/operstate").strip() == "up":
+            result[name] = (int(word[0]), int(word[8]))
+    return result
+
+
+def plain(text):
+    """iw writes every letter outside ASCII as \\xNN."""
+    return re.sub(rb"\\x([0-9a-f]{2})", lambda m: bytes([int(m[1], 16)]), text.encode()).decode("utf-8", "replace")
+
+
+def wifi(name):
+    if not os.path.isdir(f"{SYS}/class/net/{name}/wireless") or not shutil.which("iw"):
+        return "", 0
+    said = output("iw", "dev", name, "link")
+    ssid = re.search(r"SSID: (.*)", said); level = re.search(r"signal: (-?\d+)", said)
+    return plain(ssid[1]) if ssid else "", max(0, min(100, 2 * (int(level[1]) + 100))) if level else 0
+
+
+def disks():
+    """{"major:minor": (bytes read, bytes written)}"""
+    return {f"{w[0]}:{w[1]}": (int(w[5]) * 512, int(w[9]) * 512) for w in map(str.split, read(PROC + "/diskstats").splitlines()) if len(w) > 9}
+
+
+ADMIN = ["pkexec"]                      # asks for the password in the desktop's own dialog; this program never sees it
+UDEV = "/etc/udev/rules.d"
+POLKIT = "/etc/polkit-1/rules.d"        # not readable for me, so what was put there is written down in TRUSTED
+TRUSTED = os.path.join(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config", "sekai-extras", "trusted.json")
+
+
+def uuid_of(device):
+    for link in glob.glob("/dev/disk/by-uuid/*"):
+        if os.path.realpath(link) == os.path.realpath(device) and re.fullmatch(r"[0-9A-Za-z-]+", os.path.basename(link)):
+            return os.path.basename(link)
+    return ""
+
+
+def mounts_itself(uuid):
+    """The udev rule that mounts this drive when it is plugged in, and whether that is all the file does."""
+    for path in sorted(glob.glob(UDEV + "/*.rules")):
+        lines = [l for l in read(path).splitlines() if l.strip() and not l.lstrip().startswith("#")]
+        if uuid and any(uuid in l and "SYSTEMD_WANTS" in l for l in lines):
+            return path, all(uuid in l for l in lines)
+    return "", False
+
+
+def trusted():
+    try:
+        with open(TRUSTED) as f:
+            known = json.load(f)
+        return known if isinstance(known, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def about_drive(block):
+    """What a drive tells about itself without a password. block: its folder in /sys, often a partition."""
+    disk = block if os.path.isdir(block + "/queue") else os.path.dirname(block)
+    result = {"kindOf": "", "heat": 0, "usb": 0, "box": "", "since": -1, "errors": -1, "written": 0, "lifetime": 0}
+    if os.path.isdir(disk + "/queue"):
+        result["kindOf"] = "HDD" if read(disk + "/queue/rotational").strip() == "1" else "SSD"
+    heat = sorted(glob.glob(disk + "/device/hwmon*/temp1_input"))
+    result["heat"] = round(number(read(heat[0]).strip()) / 1000) if heat else 0
+    spot = os.path.realpath(disk + "/device")
+    while spot.startswith("/sys/devices/") and not os.path.exists(spot + "/idVendor"):
+        spot = os.path.dirname(spot)
+    if os.path.exists(spot + "/idVendor"):          # behind USB: how fast it is
+        result["usb"] = number(read(spot + "/speed").strip())
+        result["box"] = " ".join((read(spot + "/manufacturer").strip() + " " + read(spot + "/product").strip()).split())
+        seen = re.search(r"^I:(\d+)", read("/run/udev/data/b" + read(block + "/dev").strip()), re.M)
+        if seen:
+            result["since"] = max(0, int(time.monotonic() - int(seen[1]) / 1e6))
+    ext4 = SYS + "/fs/ext4/" + os.path.basename(block)
+    if os.path.isdir(ext4):
+        result.update(errors=number(read(ext4 + "/errors_count").strip()), written=number(read(ext4 + "/session_write_kbytes").strip()) * 1024, lifetime=number(read(ext4 + "/lifetime_write_kbytes").strip()) * 1024)
+    return result
+
+
+def drives():
+    """The system drive, drives of my own that belong in /etc/fstab, and plugged-in ones."""
+    def spots(text):
+        return [p[1].replace("\\040", " ") for p in (line.split() for line in text.splitlines()) if len(p) > 2 and not p[0].startswith("#")]
+    mounts = read(PROC + "/mounts"); mounted = set(spots(mounts))
+    kinds = {line.split()[1].replace("\\040", " "): line.split()[:3:2] for line in mounts.splitlines()}
+    source = {line.split()[1].replace("\\040", " "): line.split()[0] for line in read(games.FSTAB).splitlines() if len(line.split()) > 2 and not line.startswith("#")}
+    def plugged(spot):                      # connected, but nobody has mounted it
+        kind, _, name = source.get(spot, "").strip('"').partition("=")
+        way = {"UUID": "uuid", "LABEL": "label", "PARTUUID": "partuuid", "PARTLABEL": "partlabel"}.get(kind)
+        return os.path.exists(f"/dev/disk/by-{way}/" + name.strip('"')) if way else kind.startswith("/dev/") and os.path.exists(kind)
+    wanted = ["/"] + [s for s in spots(read(games.FSTAB)) if re.match(r"/(mnt|media|run/media|data|home)(/|$)", s)]
+    wanted += sorted(s for s in mounted if s.startswith("/run/media/"))
+    result = []
+    for spot in dict.fromkeys(wanted):
+        item = {"path": spot, "name": spot.rstrip("/").split("/")[-1], "here": spot in mounted, "plugged": spot not in mounted and plugged(spot), "total": 0, "free": 0, "device": "", "kind": "", "model": "", "number": "", "files": 0, "locked": False}
+        if item["here"]:                    # never ask a drive that is not there: that can hang
+            try:
+                s = os.statvfs(spot)
+                item["total"] = (s.f_blocks - s.f_bfree + s.f_bavail) * s.f_frsize; item["free"] = s.f_bavail * s.f_frsize; item["files"] = s.f_files - s.f_ffree; item["locked"] = bool(s.f_flag & os.ST_RDONLY)
+                item["device"], item["kind"] = kinds.get(spot, ("", ""))
+                # through the partition itself: ntfs-3g and btrfs give their folders a number of their own
+                n = os.stat(item["device"]).st_rdev if item["device"].startswith("/dev/") else os.stat(spot).st_dev; item["number"] = f"{os.major(n)}:{os.minor(n)}"
+                block = os.path.realpath(f"{SYS}/dev/block/{item['number']}")
+                item["model"] = (read(block + "/device/model") or read(os.path.dirname(block) + "/device/model")).strip()
+                item.update(about_drive(block))
+                if item["usb"] and spot in source:      # the system mounts it, so unplugging needs a permission
+                    uuid = uuid_of(item["device"])
+                    item.update(uuid=uuid, auto=bool(mounts_itself(uuid)[0]), trusted=uuid in trusted())
+            except OSError:                 # no such device node, or a drive that just left
+                item["here"] = item["total"] > 0
+        result.append(item)
+    return result
+
+
+# ---- programs --------------------------------------------------------------------------------------
+
+class Program:
+    __slots__ = ("pid", "parent", "args", "name", "born", "ticks")
+
+    def __init__(self, pid):
+        text = read(f"{PROC}/{pid}/stat")
+        head, _, rest = text.rpartition(")")
+        rest = rest.split()
+        self.pid = pid; self.parent = int(rest[1]); self.ticks = int(rest[11]) + int(rest[12]); self.born = int(rest[19])
+        self.args = read(f"{PROC}/{pid}/cmdline").split("\0")
+        # Electron programs write their whole command line into the first argument
+        first = self.args[0].split(" --")[0]
+        self.name = base(first) if first else head.partition("(")[2].lower()
+
+
+def programs(everyone=False):
+    me = os.getuid(); table = {}
+    for pid in filter(str.isdigit, os.listdir(PROC)):
+        try:
+            if everyone or os.stat(f"{PROC}/{pid}").st_uid == me:
+                table[int(pid)] = Program(int(pid))
+        except (OSError, ValueError, IndexError):
+            pass
+    return table
+
+
+def windows():
+    try:
+        out = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=5).stdout
+        return [w for w in json.loads(out) if w.get("mapped") and w.get("pid", 0) > 0]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def top_of(pid, table):
+    """The program a process belongs to: up to the shell, the desktop or Steam that started it."""
+    while True:
+        here = table[pid]
+        above = table.get(here.parent)
+        if here.name == "reaper" or above is None or above.name in SHELLS or above.name in DESKTOP or above.name.startswith("python"):
+            return pid
+        pid = above.pid
+
+
+def weight(p):
+    """Its own memory and its share of what it shares, plus what was moved to the swap file: (all, swapped)."""
+    text = read(f"{PROC}/{p.pid}/smaps_rollup")
+    if text:
+        found = dict(re.findall(r"^(Pss|SwapPss):\s+(\d+) kB", text, re.M))
+        swapped = int(found.get("SwapPss", 0))
+        return (int(found.get("Pss", 0)) + swapped) * 1024, swapped * 1024
+    found = dict(re.findall(r"^(RssAnon|VmSwap):\s+(\d+) kB", read(f"{PROC}/{p.pid}/status"), re.M))      # not allowed to see the shares
+    swapped = int(found.get("VmSwap", 0))
+    return (int(found.get("RssAnon", 0)) + swapped) * 1024, swapped * 1024
+
+
+ROLES = (("--type=renderer", "page"), ("--type=gpu-process", "graphics"), ("NetworkService", "network"), ("AudioService", "sound"), ("--type=zygote", "helper"), ("--type=utility", "helper"))
+FIREFOX = {"Isolated Web Co": "page", "Web Content": "page", "WebExtensions": "extensions", "Privileged Cont": "helper", "RDD Process": "video", "Socket Process": "network", "Utility Process": "helper", "forkserver": "helper"}
+
+
+def role(p):
+    """What a part of a browser or an Electron program is for, if it says so."""
+    line = " ".join(p.args)
+    for mark, word in ROLES:
+        if mark in line:
+            return word
+    return FIREFOX.get(read(f"{PROC}/{p.pid}/comm").strip(), "helper") if "-contentproc" in line else ""
+
+
+def on_drive(pid, spots):
+    """Which of these mounted folders a program of mine has something open in."""
+    found = set(); base_ = f"{PROC}/{pid}/"
+    try:
+        links = [base_ + "cwd", base_ + "exe"] + [base_ + "fd/" + f for f in os.listdir(base_ + "fd")]
+    except OSError:
+        return found
+    for link in links:
+        try:
+            aim = os.readlink(link)
+        except OSError:
+            continue
+        found.update(s for s in spots if aim == s or aim.startswith(s + "/"))
+    return found
+
+
+def moved(pid):
+    """(read from drives, written to drives) by one program so far."""
+    found = dict(re.findall(r"^(read_bytes|write_bytes): (\d+)", read(f"{PROC}/{pid}/io"), re.M))
+    return int(found.get("read_bytes", 0)), int(found.get("write_bytes", 0))
+
+
+def groups(table, wins):
+    """Programs with a window, and known big ones without: {top pid: {...}}."""
+    result = {}
+    for w in wins:
+        if w["pid"] not in table:
+            continue
+        top = top_of(w["pid"], table)
+        g = result.setdefault(top, {"windows": [], "class": w.get("class", ""), "pids": set()})
+        g["windows"].append(w)
+    for p in table.values():
+        if p.name in BACKGROUND and not any(base(a) == "claude" for a in p.args[:2]):
+            top = top_of(p.pid, table)
+            if top == p.pid and top not in result:
+                result[top] = {"windows": [], "class": p.name, "pids": set()}
+    for pid in table:                       # everything goes to the nearest group above it
+        up = pid
+        while up in table and up not in result:
+            up = table[up].parent
+        if up in result:
+            result[up]["pids"].add(pid)
+    found = games.games().values() if result else []
+    plain = {pid: (p.parent, p.args) for pid, p in table.items()} if result else {}
+    for g in found:
+        mine = games.pids_of(g, plain)
+        for top in list(result):
+            if mine & result[top]["pids"]:
+                result[top]["game"] = g["id"]; result[top]["title"] = g["name"]
+    for top, g in list(result.items()):
+        if {table[p].name for p in g["pids"]} & DESKTOP:
+            del result[top]                 # whatever it is, the desktop hangs on it
+    return result
+
+
+def ident(top, table):
+    return f"{top}-{table[top].born}"       # a number is used again, but not with the same start
+
+
+class Look:
+    def __init__(self):
+        self.before = {}; self.at = 0; self.counted = 0; self.weights = {}; self.moved = {}; self.cores = []; self.net = {}; self.disks = {}; self.signal = {}; self.users = {}
+        self.name = (re.search(r"^model name\s*: (.*)", read(PROC + "/cpuinfo"), re.M) or [0, ""])[1]
+
+    def processor(self):
+        cores = [list(map(int, line.split()[1:9])) for line in read(PROC + "/stat").splitlines() if re.match(r"cpu\d", line)]
+        def use(now, was):
+            spent = sum(now) - sum(was); idle = now[3] + now[4] - was[3] - was[4]
+            return max(0, min(100, round(100 * (spent - idle) / spent))) if spent > 0 else 0
+        uses = [use(n, w) for n, w in zip(cores, self.cores)] if len(cores) == len(self.cores) else [0] * len(cores)
+        self.cores = cores
+        speeds = [number(read(f).strip()) / 1000 for f in glob.glob(SYS + "/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq")]
+        return {"name": self.name, "use": round(sum(uses) / len(uses)) if uses else 0, "cores": uses, "mhz": round(max(speeds, default=0)), "load": [float(x) for x in read(PROC + "/loadavg").split()[:3]],
+                "uptime": int(float((read(PROC + "/uptime").split() or [0])[0])), "fans": fans()}
+
+    def now(self):
+        now = time.monotonic(); everyone = programs(True); me = os.getuid(); table = {}
+        for pid, p in everyone.items():
+            try:
+                if os.stat(f"{PROC}/{pid}").st_uid == me:
+                    table[pid] = p
+            except OSError:
+                pass
+        found = groups(table, windows()); recount = not self.counted or now - self.counted >= COUNT_EVERY
+        if recount:
+            self.counted = now
+            self.weights = {(p.pid, p.born): weight(p) for p in everyone.values()}
+        passed = now - self.at if self.at else 0
+        def rate(new, old):
+            return max(0, round((new - old) / passed)) if passed else 0
+        tick = os.sysconf("SC_CLK_TCK") * (os.cpu_count() or 1)
+        def cpu(p):
+            return 100 * (p.ticks - self.before.get((p.pid, p.born), p.ticks)) / tick / passed if passed else 0
+        def size(p):
+            return self.weights.get((p.pid, p.born), (0, 0))
+        card, held = graphics(); up = float((read(PROC + "/uptime").split() or [0])[0]); second = os.sysconf("SC_CLK_TCK")
+        traffic = {}; items = []; mine = set()
+        for top, g in found.items():
+            own = [table[p] for p in g["pids"]]
+            total = sum(size(p)[0] for p in own)
+            if not g["windows"] and total < 300e6:
+                continue
+            mine |= g["pids"]; got = wrote = 0
+            for p in own:
+                traffic[(p.pid, p.born)] = t = moved(p.pid)
+                was = self.moved.get((p.pid, p.born), t); got += t[0] - was[0]; wrote += t[1] - was[1]
+            parts = sorted(own, key=lambda p: -size(p)[0])[:8]
+            items.append({"id": ident(top, table), "name": g.get("title", ""), "class": g["class"], "game": g.get("game", ""), "size": total,
+                          "swapped": sum(size(p)[1] for p in own), "cpu": round(sum(map(cpu, own)), 1), "windows": len(g["windows"]), "me": any(p.name == "claude-desktop" for p in own),
+                          "count": len(own), "age": max(0, int(up - table[top].born / second)), "read": rate(got, 0), "write": rate(wrote, 0), "video": sum(held.get(p.pid, 0) for p in own),
+                          "titles": [{"title": w.get("title", ""), "address": w["address"], "space": str(w.get("workspace", {}).get("name", ""))} for w in ([w for w in g["windows"] if w.get("title")] or g["windows"])[:4]],
+                          "parts": [{"pid": p.pid, "name": p.name, "role": role(p), "size": size(p)[0], "cpu": round(cpu(p), 1)} for p in parts]})
+        rest = [p for p in everyone.values() if p.pid not in mine]
+        def brief(p):
+            return {"pid": p.pid, "name": p.name, "size": size(p)[0], "cpu": round(cpu(p), 1), "mine": p.pid in table, "video": held.get(p.pid, 0)}
+        # the busiest and the biggest that belong to no program with a window
+        others = {p.pid: p for p in sorted(rest, key=lambda p: -size(p)[0])[:8] + sorted(rest, key=cpu, reverse=True)[:8] + [p for p in rest if held.get(p.pid)]}
+        net = network(); disk = disks(); cards = []
+        for name, (got, sent) in net.items():
+            if recount or name not in self.signal:
+                self.signal[name] = wifi(name)
+            was = self.net.get(name, (got, sent))
+            cards.append({"name": name, "wifi": self.signal[name][0], "signal": self.signal[name][1], "down": rate(got, was[0]), "up": rate(sent, was[1]), "got": got, "sent": sent})
+        spots = drives()
+        if recount:                         # who would mind if a drive were pulled out
+            away = [d["path"] for d in spots if d["here"] and d.get("usb")]; self.users = {s: {} for s in away}
+            owner = {pid: i for i in items for pid in found[int(i["id"].split("-")[0])]["pids"]}
+            for pid in (table if away else ()):
+                for s in on_drive(pid, away):
+                    i = owner.get(pid); self.users[s][i["id"] if i else table[pid].name] = {"program": i["id"] if i else "", "name": table[pid].name}
+        for d in spots:
+            d["users"] = list(self.users.get(d["path"], {}).values())
+            number_ = d.pop("number"); here = disk.get(number_, (0, 0)); was = self.disks.get(number_, here)
+            d["read"] = rate(here[0], was[0]); d["write"] = rate(here[1], was[1])
+        result = {"lang": lang(), "first": not self.at, "memory": memory(), "processor": self.processor(), "temperature": temperature(), "graphics": card, "battery": battery(), "drives": spots, "network": cards,
+                  "programs": sorted(items, key=lambda i: -i["size"]), "others": [brief(p) for p in others.values()],
+                  "rest": sum(size(p)[0] for p in rest if p.pid in table), "system": sum(size(p)[0] for p in rest if p.pid not in table)}
+        self.before = {(p.pid, p.born): p.ticks for p in everyone.values()}; self.at = now; self.moved = traffic; self.net = net; self.disks = disk
+        return result
+
+
+def watch():
+    os.nice(5); look = Look(); first = False       # the second look soon: processor use needs two
+    while True:
+        began = time.monotonic()
+        try:
+            print(json.dumps(look.now(), ensure_ascii=False), flush=True)
+        except BrokenPipeError:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+            return 0
+        time.sleep(max(0.5, (EVERY if first else 1) - (time.monotonic() - began))); first = True
+
+
+# ---- closing ---------------------------------------------------------------------------------------
+
+def say(ok, code="", **more):
+    print(json.dumps({"ok": ok, "code": code, **more}))
+    return 0 if ok else 1
+
+
+def find(name):
+    table = programs()
+    for top, g in groups(table, windows()).items():
+        if ident(top, table) == name:
+            return table, g
+    return table, None
+
+
+def send(p, sig):
+    """Signal exactly this process, never another that got its number."""
+    try:
+        fd = os.pidfd_open(p.pid)
+        try:
+            if Program(p.pid).born == p.born:
+                signal.pidfd_send_signal(fd, sig)
+        finally:
+            os.close(fd)
+    except (OSError, ValueError, IndexError):
+        pass
+
+
+def alive(p):
+    try:
+        return Program(p.pid).born == p.born and read(f"{PROC}/{p.pid}/stat").rpartition(")")[2].split()[0] != "Z"
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def wait(done, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if done():
+            return True
+        time.sleep(0.2)
+    return done()
+
+
+def close(name, force=False):
+    table, g = find(name)
+    if not g:
+        return say(False, "gone")
+    own = [table[p] for p in g["pids"]]
+    if g.get("game"):
+        done = subprocess.run([sys.executable, "-I", _loader.path, "stop", g["game"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45).returncode
+        return say(done == 0, "closed" if done == 0 else "open")
+    if force or not g["windows"]:
+        for sig, seconds in ((signal.SIGTERM, 5), (signal.SIGKILL, 2)):
+            for p in own:
+                send(p, sig)
+            if wait(lambda: not any(alive(p) for p in own), seconds):
+                return say(True, "closed")
+            if not force:
+                break
+        return say(False, "open")
+    for w in g["windows"]:
+        subprocess.run(["hyprctl", "dispatch", 'hl.dsp.window.close({ window = "address:%s" })' % w["address"]], capture_output=True, timeout=5)
+    mine = {w["address"] for w in g["windows"]}
+    if not wait(lambda: not mine & {w["address"] for w in windows()}, 6):
+        return say(False, "open")           # it may be asking what to do with unsaved work
+    return say(True, "closed" if wait(lambda: not any(alive(p) for p in own), 2) else "tray")
+
+
+# ---- cleaning --------------------------------------------------------------------------------------
+
+# name: (folders, programs that must be closed first, ticked at first). Only things that are made again by themselves.
+# Left out on purpose: /var/cache/pacman (needed to go back to an older package), shader caches (games stutter without),
+# models, emulators and everything else in ~/.cache that somebody may have put there.
+CLEAN = {
+    "thumbnails": ([CACHE + "/thumbnails/*"], (), True),
+    "zen": ([CACHE + "/zen/*/cache2"], ("zen", "zen-bin"), True),
+    "firefox": ([CACHE + "/mozilla/firefox/*/cache2"], ("firefox", "firefox-bin"), True),
+    "chromium": ([CACHE + "/chromium/*/Cache", CACHE + "/chromium/*/Code Cache"], ("chromium",), True),
+    "chrome": ([CACHE + "/google-chrome/*/Cache", CACHE + "/google-chrome/*/Code Cache"], ("chrome", "google-chrome"), True),
+    "brave": ([CACHE + "/BraveSoftware/Brave-Browser/*/Cache", CACHE + "/BraveSoftware/Brave-Browser/*/Code Cache"], ("brave",), True),
+    "tools": ([HOME + "/.npm/_cacache", CACHE + "/pip", CACHE + "/yarn", CACHE + "/go-build", CACHE + "/electron", CACHE + "/node-gyp", HOME + "/.cargo/registry/cache"],
+              ("npm", "npx", "npm-cli.js", "npx-cli.js", "yarn", "pip", "go", "cargo", "electron-builder"), False),
+    "trash": ([HOME + "/.local/share/Trash/files", HOME + "/.local/share/Trash/info"], (), False),
+}
+
+
+def folders(name):
+    """The folders of one entry that really are what they seem: below home, on its drive, reached without a link."""
+    drive = os.stat(HOME).st_dev
+    for pattern in CLEAN[name][0]:
+        for path in sorted(glob.glob(pattern)):
+            try:
+                s = os.lstat(path)
+            except OSError:
+                continue
+            if os.path.realpath(path) == path and path.startswith(HOME + "/") and stat.S_ISDIR(s.st_mode) and s.st_dev == drive and s.st_uid == os.getuid():
+                yield path
+
+
+def measure(path, drive):
+    """(bytes on disk, another drive is mounted inside). Links are counted, not followed."""
+    total = 0; stack = [path]; seen = set()
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as entries:
+                for e in entries:
+                    try:
+                        s = e.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if s.st_dev != drive:
+                        return total, True
+                    if s.st_nlink > 1 and not stat.S_ISDIR(s.st_mode):
+                        if s.st_ino in seen:
+                            continue
+                        seen.add(s.st_ino)
+                    total += s.st_blocks * 512
+                    if stat.S_ISDIR(s.st_mode):
+                        stack.append(e.path)
+        except OSError:
+            continue
+    return total, False
+
+
+def busy(name, table):
+    need = CLEAN[name][1]
+    # npm and friends are scripts: look at the second word too
+    return any(base(a) in need for p in table.values() for a in [p.name, *p.args[1:2]])
+
+
+def downloads():
+    out = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True).stdout.strip() if shutil.which("xdg-user-dir") else ""
+    path = out if out and out != HOME else HOME + "/Downloads"
+    total = old = count = 0; limit = time.time() - 30 * 86400
+    try:
+        drive = os.stat(path).st_dev
+        with os.scandir(path) as entries:
+            for e in entries:
+                s = e.stat(follow_symlinks=False)
+                size = s.st_blocks * 512 + (measure(e.path, drive)[0] if stat.S_ISDIR(s.st_mode) else 0)
+                total += size
+                if s.st_mtime < limit:
+                    old += size; count += 1
+    except OSError:
+        pass
+    return {"path": path, "size": total, "old": old, "count": count}
+
+
+def scan():
+    os.nice(15); drive = os.stat(HOME).st_dev; table = programs(); items = []
+    for name in CLEAN:
+        size = 0
+        for path in folders(name):
+            part, foreign = measure(path, drive)
+            size += 0 if foreign else part
+        if size >= 1_000_000 or name == "trash" and size > 8192 * 2:
+            items.append({"id": name, "size": size, "busy": busy(name, table), "pick": CLEAN[name][2]})
+    print(json.dumps({"items": items, "downloads": downloads()}, ensure_ascii=False))
+    return 0
+
+
+def admin(*command, text=None):
+    """One command as root, after the desktop has asked for the password: "done", "cancelled" or "failed"."""
+    try:
+        r = subprocess.run([*ADMIN, *command], input=text, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    except OSError:
+        return "failed"
+    if r.returncode:
+        print(r.stderr.strip(), file=sys.stderr)
+    return {0: "done", 126: "cancelled"}.get(r.returncode, "failed")
+
+
+def allow(top, what, on):
+    """Permissions for one drive of /etc/fstab, each a small rule about that drive only."""
+    drive = next((d for d in drives() if d["path"] == top and d["here"] and d.get("uuid")), None)
+    me = pwd.getpwuid(os.getuid()).pw_name
+    if not drive or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", me):
+        return say(False, "unknown")
+    uuid = drive["uuid"]; tee, rm = "/usr/bin/tee", "/usr/bin/rm"
+    if what == "mount":
+        path, alone = mounts_itself(uuid)
+        if bool(path) == on:
+            return say(True, "done")
+        if on:
+            unit = output("systemd-escape", "--path", "--suffix=mount", top).strip()
+            if not re.fullmatch(r"[A-Za-z0-9:_.\\-]+\.mount", unit) or "\\" in unit:
+                return say(False, "failed")
+            code = admin(tee, f"{UDEV}/80-sekai-mount-{uuid}.rules", text=f"# {top} was just plugged in: mount it as /etc/fstab says\n"
+                         f'ACTION=="add", SUBSYSTEM=="block", ENV{{ID_FS_UUID}}=="{uuid}", TAG+="systemd", ENV{{SYSTEMD_WANTS}}+="{unit}"\n')
+        else:
+            code = admin(rm, "--", path) if alone else "failed"
+        return say(code == "done", code)
+    known = trusted()
+    if (uuid in known) == on:
+        return say(True, "done")
+    if on:
+        path = f"{POLKIT}/50-sekai-unplug-{uuid}.rules"
+        code = admin(tee, path, text=f"""// {me}, sitting at this computer, may unmount one drive: {top}
+polkit.addRule(function(action, subject) {{
+    if ((action.id == "org.freedesktop.udisks2.filesystem-unmount-others" || action.id == "org.freedesktop.udisks2.filesystem-fstab") &&
+        action.lookup("id.uuid") == "{uuid}" && subject.user == "{me}" && subject.local && subject.active)
+        return polkit.Result.YES;
+}});
+""")
+    else:
+        path = known[uuid]
+        code = admin(rm, "-f", "--", path) if isinstance(path, str) and re.fullmatch(re.escape(POLKIT) + r"/[A-Za-z0-9._-]+\.rules", path) else "failed"
+    if code == "done":
+        if on:
+            known[uuid] = path
+        else:
+            del known[uuid]
+        os.makedirs(os.path.dirname(TRUSTED), exist_ok=True)
+        with open(TRUSTED + ".new", "w") as f:
+            json.dump(known, f)
+        os.replace(TRUSTED + ".new", TRUSTED)
+    return say(code == "done", code)
+
+
+def unplug(top, ask=False):
+    """Make a USB drive safe to pull out. Never forces: a drive in use stays. ask: the desktop may ask for the password."""
+    drive = next((d for d in drives() if d["path"] == top and d["here"] and d.get("usb") and d["device"].startswith("/dev/")), None)
+    if top == "/" or not drive:
+        return say(False, "unknown")
+    def users():
+        return sorted({p.name for pid, p in programs().items() if pid != os.getpid() and on_drive(pid, [top])})
+    if users():
+        return say(False, "used", users=users())
+    try:
+        r = subprocess.run(["udisksctl", "unmount", "-b", drive["device"]] + ([] if ask else ["--no-user-interaction"]), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=None if ask else 120, env={**os.environ, "LC_ALL": "C"})      # waits until all is written
+    except (OSError, subprocess.SubprocessError):
+        return say(False, "failed")
+    if r.returncode:
+        print(r.stderr.strip(), file=sys.stderr)
+        return say(False, "cancelled" if "NotAuthorizedDismissed" in r.stderr else "rights" if "NotAuthorized" in r.stderr else "used" if "busy" in r.stderr.lower() else "failed", users=users())
+    # switching off also protects a drive that something would mount again; it fails while another part of it is in use
+    whole = os.path.basename(os.path.dirname(os.path.realpath(f"{SYS}/dev/block/{drive['number']}")))
+    whole = "/dev/" + whole if os.path.isdir(f"{SYS}/block/{whole}") else drive["device"]
+    off = subprocess.run(["udisksctl", "power-off", "-b", whole, "--no-user-interaction"], capture_output=True, text=True, timeout=60)
+    return say(True, "safe" if not off.returncode else "unmounted")
+
+
+def folders_of(top):
+    """Folders and files of 100 MB and more, three levels deep: {path below top: bytes}. Only looks."""
+    if top != HOME and not any(d["here"] and d["path"] == top for d in drives()):
+        return say(False, "unknown")
+    quiet = ["nice", "-n", "19"] + (["ionice", "-c", "3"] if shutil.which("ionice") else [])
+    out = subprocess.run([*quiet, "du", "-ax0", "-B1", "-d3", "--threshold=100000000", "--", top], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode("utf-8", "replace")
+    tree = {}
+    for line in out.split("\0"):
+        size, _, path = line.partition("\t")
+        if path:
+            tree[os.path.relpath(path, top)] = int(size)
+    print(json.dumps({"home": top, "all": tree.pop(".", 0), "folders": tree, "files": [p for p in tree if not os.path.isdir(os.path.join(top, p))]}, ensure_ascii=False))
+    return 0
+
+
+def empty(path, drive):
+    """Remove what is in a folder, not the folder. Links are removed, never followed."""
+    size, foreign = measure(path, drive)
+    if foreign:
+        return 0
+    with os.scandir(path) as entries:
+        for e in list(entries):
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    shutil.rmtree(e.path, ignore_errors=True)
+                else:
+                    os.unlink(e.path)
+            except OSError:
+                pass
+    return max(0, size - measure(path, drive)[0])
+
+
+def clean(names):
+    if not names or any(n not in CLEAN for n in names):
+        return say(False, "unknown", freed=0, busy=[])
+    drive = os.stat(HOME).st_dev; freed = 0; skipped = []
+    for name in dict.fromkeys(names):
+        if busy(name, programs()):
+            skipped.append(name)
+            continue
+        for path in list(folders(name)):
+            freed += empty(path, drive)
+    return say(not skipped, "busy" if skipped else "cleaned", freed=freed, busy=skipped)
+
+
+def main(args):
+    verb, rest = (args[0], args[1:]) if args else ("", [])
+    if verb == "look" and not rest:
+        look = Look(); look.now(); time.sleep(0.5)
+        print(json.dumps(look.now(), ensure_ascii=False, indent=1))
+        return 0
+    if verb == "watch" and not rest:
+        return watch()
+    if verb == "scan" and not rest:
+        return scan()
+    if verb == "folders" and len(rest) < 2:
+        return folders_of(rest[0] if rest else HOME)
+    if verb == "unplug" and (len(rest) == 1 or rest[1:] == ["ask"]):
+        return unplug(rest[0], len(rest) == 2)
+    if verb == "allow" and len(rest) == 3 and rest[1] in ("unplug", "mount") and rest[2] in ("on", "off"):
+        return allow(rest[0], rest[1], rest[2] == "on")
+    if verb == "clean":
+        return clean(rest)
+    if verb == "close" and (len(rest) == 1 or rest[1:] == ["force"]):
+        return close(rest[0], len(rest) == 2)
+    if verb == "panel":
+        return subprocess.run(["qs", "-c", "sekai-tabs", "ipc", "call", "care", "toggle"]).returncode
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)

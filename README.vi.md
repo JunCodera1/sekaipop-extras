@@ -12,15 +12,18 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 
 ![Game Hub với bốn game mẫu](docs/games.png)
 
+![Bảng Chăm máy: RAM, ổ đĩa, app đang mở, dọn dẹp](docs/care.png)
+
 ![Miyu: bình thường, nhảy, ngủ, nóng](docs/chibi.png)
 
-*Cửa sổ, thiết bị và game trong ảnh là mẫu.*
+*Cửa sổ, thiết bị, game và số liệu trong ảnh đều là mẫu.*
 
 ## Có gì
 
 - **Danh sách cửa sổ**: Alt+Tab hiện mọi cửa sổ kèm hình xem trước, ở tất cả workspace. Bấm nhanh thì chuyển thẳng về cửa sổ trước đó. Để chuột ở góc trên bên trái cũng mở được.
 - **Bảng thiết bị**: cắm USB, thẻ nhớ hoặc điện thoại Android thì hiện một thẻ nhỏ. Mở ổ, tháo an toàn, xem file hoặc chiếu màn hình điện thoại.
 - **Game Hub**: các game thành thẻ. Mở, đóng, xem tiến độ tải và giờ chơi.
+- **Chăm máy**: app nào đang ngốn RAM, kèm nút tắt, và một nút để dọn dẹp.
 - **Miyu**, bạn chibi: ngủ khi bạn rời máy, nhảy theo nhạc, đổ mồ hôi khi máy nóng.
 - **Âm thanh** khi đăng nhập, mở/đóng cửa sổ, đổi workspace, có thông báo, chụp màn hình, cắm/rút thiết bị và sạc. Tự im khi đang chơi game hoặc xem toàn màn hình.
 - **Vuốt 3 ngón** (tùy chọn): trái/phải đổi workspace, lên mở danh sách, xuống đóng. Chỉ dành cho Hyprland chạy *bên trong* trình quản lý khác như KWin; chạy trực tiếp thì SekaiPop đã có sẵn cử chỉ.
@@ -55,6 +58,7 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 | Ctrl+Super+D | Bảng thiết bị, cũng có trong menu ứng dụng với tên "Thiết bị" |
 | Nút USB trên thanh trên | Các thiết bị đó, trong thẻ thả xuống dưới thanh |
 | Ctrl+Super+G | Game Hub, cũng có trong menu ứng dụng |
+| Ctrl+Super+X | Bảng Chăm máy, cũng có trong menu ứng dụng |
 | Ctrl+Super+C | Bật/tắt Miyu |
 | Ctrl+Super+M | Bật/tắt toàn bộ âm thanh |
 
@@ -89,6 +93,27 @@ Ctrl+Super+G hiện các game thành thẻ; nút tay cầm trên thanh trên cù
 
 `exe` là tên file chương trình, dùng để biết game đang chạy. `sekai-games list` in ra các id.
 
+## Chăm máy
+
+Ctrl+Super+X hiện RAM, ổ đĩa, nhiệt độ, pin, các app đang mở xếp theo độ nặng, và những gì dọn được. Nút trên thanh trên cùng sáng lên khi RAM sắp đầy.
+
+![Trang CPU: năm phút gần nhất, từng luồng, ai đang dùng](docs/care-processor.png)
+
+![Trang của ổ USB: tình trạng, tốc độ, ai đang dùng, thư mục lớn, quyền](docs/care-drive.png)
+
+- **Tắt** là yêu cầu app đóng lại, giống nút đóng của nó, nên app vẫn kịp hỏi lưu bài. Chỉ khi app không chịu đóng thì nút mới đổi thành **Ép tắt**. Cả hai đều phải bấm hai lần.
+- Mỗi app được tính cùng mọi thứ nó mở ra: trình duyệt với các tab, game Windows với Wine. Các phần của màn hình không bao giờ có nút tắt.
+- Game một tiếng không ai ngó tới sẽ có viền đỏ, và Miyu nhắc bạn.
+- **Dọn** chỉ xóa mục được chọn, trong một danh sách cố định: ảnh xem trước, cache trình duyệt (chỉ khi trình duyệt đó đang tắt), cache tải về của công cụ lập trình, và thùng rác. Không tự dọn gì, và không bao giờ đi theo liên kết.
+- Cố ý không đụng tới: cache của pacman (cần để quay về bản cũ), cache shader (thiếu thì game giật), và mọi thứ khác trong `~/.cache`.
+- Bấm vào một ô hoặc một app để xem trang riêng: biểu đồ năm phút gần nhất, từng luồng CPU, ai đang dùng RAM, CPU hay bộ nhớ đồ họa, độ bền pin, tốc độ mạng và ổ đĩa, các tiến trình và cửa sổ của app.
+- Trang ổ hệ thống đo các file và thư mục lớn trong thư mục nhà khi bạn bấm. Nó chỉ xem.
+- Ổ cắm ngoài còn hiện tốc độ USB, số lỗi, đã cắm bao lâu, đã ghi bao nhiêu, và app nào của bạn còn đang dùng nó: xem ở đây trước khi rút.
+- **Tháo an toàn** gỡ ổ USB rồi tắt nguồn nó, không bao giờ ép: còn app nào của bạn đang dùng thì nó nói tên. Ổ ghi trong `/etc/fstab` do hệ thống gắn, nên màn hình sẽ hỏi mật khẩu của bạn trước.
+- Trang của ổ như vậy có hai công tắc: **tự gắn khi cắm vào** (một luật udev) và **tháo không cần mật khẩu** (một luật polkit). Mỗi cái là một file nhỏ trong `/etc`, chỉ cho ổ đó và tài khoản của bạn; tắt công tắc là xóa file (nên tắt trước khi gỡ cài đặt). Mật khẩu chỉ đi vào khung của hệ thống, chương trình này không thấy.
+- Card đồ họa chỉ hiện với NVIDIA.
+- Lúc không mở thì gần như không tốn gì: chỉ đọc hai file nhỏ mỗi 20 giây.
+
 ## Miyu
 
 Một bạn nhỏ đứng ở mép dưới màn hình. Bấm để xoa đầu, kéo thì bạn ấy chạy theo, chuột phải để cho đi nghỉ, Ctrl+Super+C để gọi lại.
@@ -113,10 +138,10 @@ sekai-sound mute close          # hoặc: unmute close
 
 ## Các file được thêm
 
-- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
+- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
 - `~/.config/quickshell/sekai-tabs/`: `shell.qml`, `Devices.qml`, `DeviceState.qml`, `DeviceList.qml`, `Games.qml`, `GameState.qml`, `GameCover.qml`, `Chibi.qml`, `ChibiSprite.qml`, `chibi/`
-- `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`: nút trên thanh. Hiện, ẩn hoặc đổi chỗ trong Settings > Bar > Modules
-- `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`
+- `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`, `sekai-care/`: nút trên thanh. Hiện, ẩn hoặc đổi chỗ trong Settings > Bar > Modules
+- `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, và một dòng trong `custom/keybinds.lua` để nạp nó
 - `~/.local/share/sekai-sounds/` (giữ lại khi gỡ)
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, chỉ khi `swipe on`

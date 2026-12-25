@@ -23,6 +23,7 @@ STEAM = os.environ.get("SEKAI_STEAM") or DATA + "/Steam"
 FSTAB = os.environ.get("SEKAI_FSTAB") or "/etc/fstab"
 TICK = 3            # seconds between looks at the running programs
 COUNT_EVERY = 10    # seconds between counts of downloaded files, while a launcher is open
+LOOK_EVERY = 15     # seconds between questions about the window in front, while a game runs
 MOSTLY = 0.95       # a game with this much of its files is left to its launcher to judge
 
 
@@ -193,6 +194,14 @@ def written(pids):
     return total
 
 
+def front_program():
+    try:
+        out = subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, timeout=5).stdout
+        return {json.loads(out).get("pid")}
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return set()
+
+
 # ---- files on disk ---------------------------------------------------------------------------------
 
 def missing_drive(path):
@@ -236,6 +245,8 @@ class Watcher:
         self.wrote = {}         # id -> when it was last seen downloading
         self.saved = self.clock = time.monotonic()
         self.awake = None
+        self.front = (0, set()) # when I last asked, and the program in front then
+        self.seen = {}          # id -> when a running game was last in front
 
     def files(self, g, now, busy):
         old = self.counted.get(g["id"])
@@ -274,6 +285,7 @@ class Watcher:
                 item["have"], item["all"] = g["steam"]["have"], g["steam"]["all"]
                 item["state"] = "partial"
                 self.download(item, {p for p, (_, a) in table.items() if base(a[0]) == "steam"}, now)
+            item["unseen"] = self.unseen(gid, pids, now)
             record = self.times.get(gid, {})
             if count and pids:
                 record = {"seconds": record.get("seconds", 0) + passed, "last": int(time.time())}
@@ -283,6 +295,17 @@ class Watcher:
             result.append(item)
         result.sort(key=lambda i: (-i["last"], i["name"].lower()))
         return result
+
+    def unseen(self, gid, pids, now):
+        """Whole minutes, in seconds, since this running game was last the window in front."""
+        if not pids:
+            self.seen.pop(gid, None)
+            return 0
+        if not self.front[0] or now - self.front[0] >= LOOK_EVERY:
+            self.front = (now, front_program())
+        if self.front[1] & pids or gid not in self.seen:
+            self.seen[gid] = now
+        return int((now - self.seen[gid]) // 60) * 60
 
     def download(self, item, helpers, now):
         """Writing for a while means downloading. The speed comes from the files that are complete."""
