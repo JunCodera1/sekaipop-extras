@@ -5,7 +5,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "${T:?}"' EXIT
 fails=0
-ok() { local what=$1; shift; local said; if said=$("$@" 2>&1); then echo "ok   $what"; else echo "FAIL $what"; printf '%s\n' "$said" | tail -8; fails=$((fails + 1)); fi; }
+ok() { local what=$1; shift; if said=$("$@" 2>&1); then echo "ok   $what"; else echo "FAIL $what"; printf '%s\n' "$said" | tail -8; fails=$((fails + 1)); fi; }
 not() { ! "$@"; }
 
 # stand-ins for programs the test machine may not have
@@ -29,7 +29,7 @@ for p in plugin.json Bar.qml Popup.qml Service.qml GameState.qml GameCover.qml; 
 ok "games menu entry uses the full path" grep -qxF "Exec=\"$HOME/.local/bin/sekai-games\" panel" "$HOME/.local/share/applications/sekai-games.desktop"
 for p in plugin.json Bar.qml Popup.qml Service.qml CareState.qml; do ok "care entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-care/$p"; done
 for p in plugin.json Bar.qml Popup.qml Service.qml ProjectState.qml; do ok "projects entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-projects/$p"; done
-ok "project board in place" test -s "$HOME/.config/quickshell/sekai-tabs/Projects.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/ProjectState.qml"
+ok "project board in place" test -s "$HOME/.config/quickshell/sekai-tabs/Projects.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/ProjectState.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/ProjectRun.qml"
 ok "Miyu is there, unchanged, with her credits" sh -c "cd \"$HOME/.config/quickshell/sekai-tabs/chibi\" && test -s CREDITS.md && echo bec59029a3da3efdb9ba4eaefdf71c6590caf2cf182af5578a148bc63d1fd1ce  miyu.webp | sha256sum -c"
 ok "my own binds are kept" grep -qx 'hl.bind("X", 1)' "$C/keybinds.lua"
 ok "every sound made" test "$(find "$HOME/.local/share/sekai-sounds" -name '*.wav' | wc -l)" = 11
@@ -45,7 +45,10 @@ ok "unmutes it" "$S" unmute close
 ok "forgets it" test ! -s "$HOME/.config/sekai-extras/muted"
 ok "refuses an unknown sound" not "$S" mute nothing
 
-ok "uninstalls" inst uninstall
+# a stand-in: the real one would stop the projects you are running right now
+mkdir "$T/quiet"; printf '#!/bin/sh\necho "$@" >> %s/asked\n' "$T" > "$T/quiet/systemctl"; chmod +x "$T/quiet/systemctl"
+ok "uninstalls" env PATH="$T/quiet:$PATH" "$HERE/install.sh" uninstall
+ok "and stops what runs" grep -qF -- '--user stop sekai-run-*.service' "$T/asked"
 ok "scripts are gone" test ! -e "$S"
 ok "menu entry is gone" test ! -e "$HOME/.local/share/applications/sekai-devices.desktop"
 ok "bar entry is gone" test ! -e "$HOME/.config/sekaipop/plugins/sekai-devices"
@@ -64,6 +67,8 @@ ok "swipe logic" python3 -I "$HERE/tests/swipe.py" "$HERE/bin/sekai-swipe"
 ok "drives and phones" python3 -I "$HERE/tests/devices.py" "$HERE/bin/sekai-devices"
 ok "care" python3 -I "$HERE/tests/care.py" "$HERE/bin/sekai-care"
 ok "projects" python3 -I "$HERE/tests/projects.py" "$HERE/bin/sekai-projects"
+ok "running projects" python3 -I "$HERE/tests/runs.py" "$HERE/bin/sekai-projects"
+case $said in *SKIPPED*) echo "     ($said)" ;; esac
 ok "games" python3 -I "$HERE/tests/games.py" "$HERE/bin/sekai-games"
 if command -v luac >/dev/null; then ok "lua is valid" luac -p "$HERE/hypr/sekai-extras.lua"; fi
 

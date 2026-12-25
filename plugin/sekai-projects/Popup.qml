@@ -12,11 +12,12 @@ Item {
 
     implicitWidth: 430
     implicitHeight: Math.min(list.height + 32, root.host.popup.maxHeight)
-    onOpenChanged: if (root.hub) { root.hub.reset(); if (root.open) root.hub.look() }
+    onOpenChanged: if (root.hub) { root.hub.reset(); root.hub.watching = root.open; if (root.open) root.hub.look() }
+    Component.onDestruction: if (root.hub) root.hub.watching = false
 
     Connections {
         target: root.hub
-        function onDone(tool, ok) { if (ok) root.host.popup.close() }
+        function onDone(tool, ok) { if (ok && !root.hub.staying.includes(tool)) root.host.popup.close() }
     }
     component Words: Text { textFormat: Text.PlainText; elide: Text.ElideRight; color: root.t.ink; font { family: root.t.fontFamily; pixelSize: 13 } }
     component Pill: Rectangle {
@@ -45,13 +46,18 @@ Item {
                     required property int index
                     readonly property var item: root.hub.shown[index] ?? { path: "", name: "", ok: true, remote: true, unpushed: 0, stash: 0, empty: false, trees: [], with: "", kind: "" }
                     readonly property int risk: root.hub.risk(item)
+                    readonly property var live: root.hub.runNow(item)
                     readonly property bool said: root.hub.note !== "" && root.hub.noteFor === item.path
                     width: list.width; height: 42
                     Rectangle { x: 2; width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter; color: row.risk === 2 ? "#FF5C8A" : row.risk === 1 ? "#FFC145" : root.t.accentCyan }
                     Column {
-                        x: 24; width: end.x - x - 10; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                        x: 24; width: end.x - x - 10 - (row.live ? 74 : 0); anchors.verticalCenter: parent.verticalCenter; spacing: 2
                         Words { width: parent.width; text: row.item.name; font { pixelSize: 14; bold: true } }
-                        Words { width: parent.width; text: row.said ? root.hub.note : root.hub.status(row.item); color: row.said && !root.hub.busy ? root.bad : root.t.ink; font.pixelSize: 12 }
+                        Words { width: parent.width; text: row.said ? root.hub.note : row.live ? root.hub.runWords(row.live) : root.hub.status(row.item); color: row.said && !root.hub.busy ? root.bad : root.t.ink; font.pixelSize: 12 }
+                    }
+                    Pill {
+                        visible: row.live !== null; anchors { right: end.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                        label: root.hub.t("stop"); opacity: root.hub.busy ? 0.5 : 1; onClicked: root.hub.stop(row.live)
                     }
                     Pill {
                         id: end

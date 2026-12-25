@@ -1,5 +1,5 @@
 // The project board: every project on the left, the chosen one on the right with what is not saved yet and the
-// ways to open it. Uses ProjectState.qml.
+// ways to open and run it. Uses ProjectState.qml and ProjectRun.qml.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -17,22 +17,27 @@ Scope {
     property bool more: false        // the hidden ones too
     property string word: ""         // in the search field
     property string typed: ""        // the same, with letters an input method is still putting together
+    property bool harbour: false     // the open ports instead of a project
+    property string folder: ""       // the chosen working folder of the project
     property string chosen: ""       // by path, so a new order never moves the choice
     readonly property var list: (more ? hub.items : hub.shown).filter(hub.find(typed))
     readonly property int index: Math.max(0, list.findIndex(p => p.path === chosen))
     readonly property var project: list[index] ?? null
 
-    function toggle() { if (open) { open = false; return } hub.reset(); word = ""; typed = ""; more = false; chosen = hub.shown[0]?.path ?? ""; hub.look(); open = true }
+    function toggle() { if (open) { open = false; return } hub.reset(); word = ""; typed = ""; more = false; harbour = false; folder = ""; chosen = hub.shown[0]?.path ?? ""; hub.look(); open = true }
     function move(d) { if (list.length) chosen = list[Math.max(0, Math.min(list.length - 1, index + d))].path }
 
-    ProjectState { id: hub; onDone: (tool, ok) => { if (ok && tool !== "hide") root.open = false } }
+    onChosenChanged: { folder = ""; harbour = false }
+
+    ProjectState { id: hub; watching: root.open; onDone: (tool, ok) => { if (ok && !staying.includes(tool)) root.open = false } }
     GlobalShortcut { appid: "sekai-tabs"; name: "projects"; onPressed: root.toggle() }
     IpcHandler {
         target: "projects"
         function toggle(): void { root.toggle() }
         function find(text: string): void { if (!root.open) root.toggle(); root.word = text }
         function choose(path: string): void { root.chosen = path }
-        function status(): string { return "open=" + root.open + " chosen=" + (root.project?.short ?? "") + " | " + root.list.map(p => p.short + ": " + hub.status(p)).join(" | ") }
+        function status(): string { return "open=" + root.open + " chosen=" + (root.project?.short ?? "") + " | " + root.list.map(p => p.short + ": " + hub.status(p)).join(" | ") + " || " + hub.runs.map(r => r.command + ": " + hub.runWords(r)).join(" | ") }
+        function ports(): void { hub.lookAtPorts(); root.harbour = !root.harbour }
     }
 
     component Words: Text { color: root.navy; textFormat: Text.PlainText; elide: Text.ElideRight; font.pixelSize: 13 }
@@ -108,7 +113,12 @@ Scope {
                         }
                         Words { anchors { left: badge.right; leftMargin: 14; verticalCenter: parent.verticalCenter } visible: hub.looking; text: hub.t("looking"); opacity: 0.65 }
                         Pill {
+                            id: harbour
                             anchors { right: field.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                            main: root.harbour; label: hub.t("ports"); onClicked: { hub.lookAtPorts(); root.harbour = !root.harbour }
+                        }
+                        Pill {
+                            anchors { right: harbour.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
                             visible: hub.hidden.length > 0; main: root.more; label: hub.t("hiddens", hub.hidden.length); onClicked: root.more = !root.more
                         }
                         Rectangle {
@@ -126,7 +136,7 @@ Scope {
                                 Keys.onPressed: e => {
                                     e.accepted = true
                                     if (e.key === Qt.Key_Escape) { if (text) root.word = ""; else root.open = false }
-                                    else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { if (!e.isAutoRepeat && root.project) hub.open(root.project, "") }
+                                    else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { if (e.isAutoRepeat || !root.project) return; if (e.modifiers & Qt.ControlModifier) runner.start(); else hub.open(root.project, "", sheet.tree?.path) }
                                     else if (e.key === Qt.Key_Down || e.key === Qt.Key_Tab) root.move(1)
                                     else if (e.key === Qt.Key_Up || e.key === Qt.Key_Backtab) root.move(-1)
                                     else if (e.key === Qt.Key_PageDown) root.move(8)
@@ -161,7 +171,8 @@ Scope {
                             Dot { x: 16; anchors.verticalCenter: parent.verticalCenter; risk: card.item ? hub.risk(card.item) : 0 }
                             Words { id: when; anchors { right: parent.right; rightMargin: 14 } y: 11; text: card.item?.time ? hub.ago(card.item.time) : ""; opacity: 0.65; font.pixelSize: 12 }
                             Words { x: 42; y: 9; width: when.x - x - 10; text: card.item?.name ?? ""; font { pixelSize: 15; bold: true } }
-                            Words { x: 42; y: 33; width: parent.width - x - 14; text: card.item ? hub.status(card.item) : ""; opacity: 0.85 }
+                            readonly property var live: item ? hub.runNow(item) ?? hub.runs.find(r => r.project === item.path && r.state === "failed") ?? null : null
+                            Words { x: 42; y: 33; width: parent.width - x - 14; color: card.live?.state === "failed" ? root.bad : root.navy; text: card.live ? (card.live.state === "failed" ? "" : "▶ ") + hub.runWords(card.live) : card.item ? hub.status(card.item) : ""; opacity: card.live ? 1 : 0.85; font.bold: card.live !== null }
                         }
                     }
                     Words {
@@ -171,15 +182,17 @@ Scope {
 
                     Rectangle {
                         anchors { left: rows.right; leftMargin: 16; right: parent.right; rightMargin: 24; top: rows.top; bottom: rows.bottom }
-                        visible: root.project !== null
+                        visible: root.project !== null && !root.harbour
                         radius: 20; color: "white"; border { width: 2; color: root.line }
                         Flickable {
                             id: sheet
-                            readonly property var p: root.project ?? { path: "", short: "", name: "", kind: "", ok: true, remote: true, site: "", unpushed: 0, commits: [], stash: 0, fetched: 0, empty: false, last: "", trees: [], hidden: false, with: "" }
+                            readonly property var p: root.project ?? { path: "", short: "", name: "", kind: "", ok: true, remote: true, site: "", unpushed: 0, commits: [], stash: 0, fetched: 0, empty: false, last: "", trees: [], hidden: false, with: "", used: ({}) }
+                            readonly property var tree: p.trees.find(x => x.path === root.folder) ?? p.trees.find(x => hub.runs.some(r => r.tree === x.path)) ?? p.trees[0] ?? null
+                            readonly property string path: p.path        // the same project stays where it is when it is looked at again
                             readonly property var first: hub.editor(p)
                             anchors { fill: parent; margins: 18 }
                             contentHeight: about.height; clip: true; interactive: contentHeight > height; boundsBehavior: Flickable.StopAtBounds
-                            onPChanged: contentY = 0
+                            onPathChanged: contentY = 0
                             Column {
                                 id: about
                                 width: sheet.width; spacing: 14
@@ -197,11 +210,11 @@ Scope {
                                     width: parent.width; spacing: 8; opacity: hub.busy ? 0.5 : 1
                                     Repeater {
                                         model: hub.editors
-                                        Pill { required property var modelData; main: modelData.id === sheet.first?.id; label: modelData.name; onClicked: hub.open(sheet.p, modelData.id) }
+                                        Pill { required property var modelData; main: modelData.id === sheet.first?.id; label: modelData.name; onClicked: hub.open(sheet.p, modelData.id, sheet.tree?.path) }
                                     }
-                                    Pill { visible: hub.terminal; label: hub.t("shell"); onClicked: hub.open(sheet.p, "terminal") }
-                                    Pill { label: hub.t("folder"); onClicked: hub.open(sheet.p, "folder") }
-                                    Pill { visible: sheet.p.site !== ""; label: (sheet.p.site === "github.com" ? "GitHub" : sheet.p.site) + " ↗"; onClicked: hub.open(sheet.p, "web") }
+                                    Pill { visible: hub.terminal; label: hub.t("shell"); onClicked: hub.open(sheet.p, "terminal", sheet.tree?.path) }
+                                    Pill { label: hub.t("folder"); onClicked: hub.open(sheet.p, "folder", sheet.tree?.path) }
+                                    Pill { visible: sheet.p.site !== ""; label: (sheet.p.site === "github.com" ? "GitHub" : sheet.p.site) + " ↗"; onClicked: hub.open(sheet.p, "web", sheet.tree?.path) }
                                 }
                                 Words { visible: hub.note !== "" && hub.noteFor === sheet.p.path; text: hub.note; color: hub.busy ? root.navy : root.bad; font.bold: true }
 
@@ -222,23 +235,22 @@ Scope {
                                             required property int index
                                             readonly property var item: sheet.p.trees[index] ?? { path: "", branch: "", changed: 0, behind: 0 }
                                             readonly property bool many: sheet.p.trees.length > 1
-                                            width: about.width; height: many ? 48 : 20; radius: 12; color: many ? "#F4FBFF" : "transparent"
+                                            readonly property bool sel: many && item.path === sheet.tree?.path
+                                            readonly property bool alive: hub.runs.some(r => r.tree === item.path && r.state === "running")
+                                            width: about.width; height: many ? 44 : 20; radius: 12; color: sel ? "#D6FFFB" : pick.containsMouse ? "#EAFBFA" : many ? "#F4FBFF" : "transparent"; border { width: sel ? 2 : 0; color: root.teal }
+                                            MouseArea { id: pick; anchors.fill: parent; enabled: tree.many; hoverEnabled: enabled; cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: root.folder = tree.item.path }
                                             Column {
-                                                x: tree.many ? 12 : 0; anchors.verticalCenter: parent.verticalCenter; width: (go.visible ? go.x : parent.width) - x - 10
-                                                Words { visible: tree.many; width: parent.width; text: tree.item.path.split("/").pop(); font.bold: true }
+                                                x: tree.many ? 12 : 0; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 10
+                                                Words { visible: tree.many; width: parent.width; text: (tree.alive ? "▶ " : "") + tree.item.path.split("/").pop(); font.bold: true }
                                                 Words {
                                                     width: parent.width; opacity: 0.8; font.pixelSize: tree.many ? 12 : 13
                                                     text: [hub.branch(tree.item), tree.many && tree.item.changed ? hub.t("changed", tree.item.changed) : "", tree.item.behind ? hub.t("behind", tree.item.behind) : "", tree.item.gone ? hub.t("unread") : ""].filter(s => s).join(" · ")
                                                 }
                                             }
-                                            Pill {
-                                                id: go
-                                                visible: tree.many && sheet.first !== null; height: 28; anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                                                label: sheet.first?.name ?? ""; onClicked: hub.open(sheet.p, sheet.first.id, tree.item.path)
-                                            }
                                         }
                                     }
                                 }
+                                ProjectRun { id: runner; width: parent.width; hub: root.ctl; project: sheet.p; tree: sheet.tree; onStay: root.folder = path; onTyped: input.forceActiveFocus() }
                                 Section {
                                     width: parent.width; title: hub.t("files"); total: hub.changed(sheet.p)
                                     rows: sheet.p.trees.reduce((a, x) => a.concat(x.files.map(f => ({ text: f, note: sheet.p.trees.length > 1 ? x.path.split("/").pop() : "" }))), []).slice(0, 10)
@@ -252,6 +264,28 @@ Scope {
                                 Words { visible: sheet.p.last !== ""; width: parent.width; text: hub.t("last", sheet.p.last); opacity: 0.75 }
                                 Words { visible: sheet.p.ok && sheet.p.remote; width: parent.width; text: sheet.p.fetched ? hub.t("asof", hub.ago(sheet.p.fetched)) : hub.t("never"); opacity: 0.65; font.pixelSize: 12 }
                                 Pill { height: 28; label: hub.t(sheet.p.hidden ? "unhide" : "hide"); opacity: 0.8; onClicked: hub.hide(sheet.p, !sheet.p.hidden) }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        anchors { left: rows.right; leftMargin: 16; right: parent.right; rightMargin: 24; top: rows.top; bottom: rows.bottom }
+                        visible: root.harbour; radius: 20; color: "white"; border { width: 2; color: root.line }
+                        Words { x: 18; y: 16; text: hub.t("openports"); font { pixelSize: 21; bold: true } }
+                        Words { anchors.centerIn: parent; visible: hub.ports.length === 0; text: hub.t("noports"); opacity: 0.7 }
+                        ListView {
+                            id: gates
+                            anchors { fill: parent; margins: 18; topMargin: 58 }
+                            clip: true; spacing: 6; boundsBehavior: Flickable.StopAtBounds; model: hub.ports
+                            delegate: Rectangle {
+                                id: gate
+                                required property var modelData
+                                width: gates.width; height: 42; radius: 12; color: modelData.run ? "#E9FFFD" : "#F4FBFF"
+                                Words { x: 14; anchors.verticalCenter: parent.verticalCenter; text: gate.modelData.port; font { pixelSize: 15; bold: true } }
+                                Words { x: 90; anchors.verticalCenter: parent.verticalCenter; width: 230; text: gate.modelData.run ? gate.modelData.project : gate.modelData.service || gate.modelData.program || "?"; font.bold: true }
+                                Words {
+                                    anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } font.pixelSize: 12; opacity: 0.75
+                                    text: [gate.modelData.service ? hub.t("service") : gate.modelData.run ? gate.modelData.program : gate.modelData.project, hub.t(gate.modelData.local ? "onlyhere" : "lan")].filter(s => s).join(" · ")
+                                }
                             }
                         }
                     }

@@ -24,7 +24,7 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 - **Bảng thiết bị**: cắm USB, thẻ nhớ hoặc điện thoại Android thì hiện một thẻ nhỏ. Mở ổ, tháo an toàn, xem file hoặc chiếu màn hình điện thoại.
 - **Game Hub**: các game thành thẻ. Mở, đóng, xem tiến độ tải và giờ chơi. Chế độ game dọn bộ nhớ trong lúc bạn chơi.
 - **Chăm máy**: app nào đang ngốn RAM, kèm nút tắt, và một nút để dọn dẹp.
-- **Bảng dự án**: các project git của bạn, cái nào chưa commit hay chưa đẩy, bấm một cái là mở bằng trình viết code.
+- **Bảng dự án**: các project git của bạn, cái nào chưa commit hay chưa đẩy, bấm một cái là mở bằng trình viết code, và có nút để chạy.
 - **Miyu**, bạn chibi: ngủ khi bạn rời máy, nhảy theo nhạc, đổ mồ hôi khi máy nóng.
 - **Âm thanh** khi đăng nhập, mở/đóng cửa sổ, đổi workspace, có thông báo, chụp màn hình, cắm/rút thiết bị và sạc. Tự im khi đang chơi game hoặc xem toàn màn hình.
 - **Vuốt 3 ngón** (tùy chọn): trái/phải đổi workspace, lên mở danh sách, xuống đóng. Chỉ dành cho Hyprland chạy *bên trong* trình quản lý khác như KWin; chạy trực tiếp thì SekaiPop đã có sẵn cử chỉ.
@@ -126,11 +126,18 @@ Ctrl+Super+P liệt kê các project git, cái vừa làm gần đây nhất đ�
 
 ![Bảng dự án với các project mẫu](docs/projects.png)
 
+![Một project mẫu đang chạy, kèm log](docs/projects-run.png)
+
 - Đỏ: có commit chưa kho trên mạng nào có, hoặc project chưa có kho trên mạng. Vàng: có thứ chưa commit hoặc đang stash. Xanh: không còn gì dở dang.
 - Commit đã đẩy rồi mới rebase hay sửa lời nhắn thì được nhận ra theo nội dung và không bị đếm.
 - Các thư mục phụ (`git worktree`) nằm chung với project của nó.
 - Mở bằng VS Code, VSCodium, Cursor, Zed, IntelliJ, Android Studio hoặc PyCharm, tùy máy có gì, và nhớ lựa chọn cho từng project. Có cả terminal, thư mục và trang GitHub.
-- Chỉ xem. Không bao giờ commit, đẩy hay lên mạng, nên các con số so với lần `git fetch` gần nhất của bạn.
+- Không bao giờ commit, đẩy hay fetch, nên các con số so với lần `git fetch` gần nhất của bạn.
+- **Chạy** khởi động project: script npm, pnpm, yarn hoặc bun, Expo, Flutter, Spring Boot, Django, Cargo, Go hoặc Docker Compose. Lệnh luôn hiện ra trước, và bạn lưu được lệnh của riêng mình. Không có gì chạy khi bạn chưa bấm nút (hoặc Ctrl+Enter).
+- Khi đang chạy, bảng hiện cổng, RAM và log. Bấm vào cổng để mở trình duyệt. Dừng là tắt hết những gì nó đã mở, kể cả container.
+- Nếu bị lỗi, Miyu và một thông báo sẽ cho biết, kèm mấy dòng nói lý do. Nếu cổng bị chiếm thì hiện ra ai đang giữ.
+- Lệnh cần bấm phím, như `flutter run`, mở trong terminal. Các lệnh khác chạy như một dịch vụ của riêng bạn (`sekai-run-….service`): vẫn sống khi khởi động lại shell và tắt khi đăng xuất. Log nằm trong journal.
+- **Cổng** liệt kê mọi cổng đang mở, chương trình đứng sau, và máy khác có vào được không.
 - Hiện mọi thứ trong `~/projects` và các thư mục tương tự. Ở `~`, `~/Documents` và `~/Desktop` thì chỉ hiện project có commit của bạn, hoặc chưa có commit nào. Thêm thư mục: `~/.config/sekai-extras/projects.json`, ví dụ `{"folders": ["~/work"]}`.
 
 ## Miyu

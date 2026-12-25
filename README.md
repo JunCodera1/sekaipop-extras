@@ -24,7 +24,7 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 - **Device panel**: plugging in a USB drive, memory card or Android phone shows a small card. Open a drive, remove it safely, browse a phone's files or mirror its screen.
 - **Game hub**: your games as cards. Play, close, see download progress and time played. Game mode frees memory while you play.
 - **Care**: which programs fill the memory, with a button to close them, and one button to clean up.
-- **Project board**: your git projects, what is not committed or pushed, and one click to open them in your editor.
+- **Project board**: your git projects, what is not committed or pushed, one click to open them in your editor, and a button to run them.
 - **Miyu**, a chibi friend: sleeps when you leave, dances to your music, sweats when the laptop is hot.
 - **Sound effects** for login, windows, workspaces, notifications, screenshots, devices and the charger. They stay silent while a game or full-screen window is in front.
 - **Three-finger swipes** (optional): left/right changes workspace, up opens the window list, down closes it. Only for Hyprland running *inside* another compositor such as KWin; on its own, SekaiPop already has gestures.
@@ -126,11 +126,18 @@ Ctrl+Super+P lists your git projects, the one you worked on last first. Type to 
 
 ![Project board with sample projects](docs/projects.png)
 
+![A sample project running, with its log](docs/projects-run.png)
+
 - Red: commits that no remote has, or a project without a remote. Yellow: something not committed, or stashed. Teal: nothing waiting.
 - Commits that were rebased or reworded after pushing are recognised by their content and not counted.
 - Extra working folders (`git worktree`) are listed under their project.
 - Opens in VS Code, VSCodium, Cursor, Zed, IntelliJ, Android Studio or PyCharm, whichever you have, and remembers your choice for each project. Also a terminal, the folder, or the page on GitHub.
-- It only looks. It never commits, pushes or goes online, so the numbers compare with your last `git fetch`.
+- It never commits, pushes or fetches, so the numbers compare with your last `git fetch`.
+- **Run** starts the project: npm, pnpm, yarn or bun scripts, Expo, Flutter, Spring Boot, Django, Cargo, Go or Docker Compose. The command is always shown first, and you can save your own. Nothing runs until you press the button (or Ctrl+Enter).
+- While it runs you see its port, memory and log. The port opens in your browser. Stop ends everything it started, containers too.
+- If it breaks, Miyu and a notification tell you, with the lines that say why. If its port was taken, you see by whom.
+- Commands that need keys, such as `flutter run`, open in a terminal. The others run as a service of your own (`sekai-run-….service`): they survive a restart of the shell and end when you log out. Their output goes to the journal.
+- **Ports** lists every open port, the program behind it, and whether other computers can reach it.
 - Shows everything in `~/projects` and similar folders. In `~`, `~/Documents` and `~/Desktop` it shows only projects with commits of yours, or with none yet. More folders: `~/.config/sekai-extras/projects.json`, for example `{"folders": ["~/work"]}`.
 
 ## Miyu

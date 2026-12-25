@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Your programming projects, for the SekaiPop project board: what is not saved to git or not pushed, and opening them.
+"""Your programming projects, for the SekaiPop project board: what is not saved to git or not pushed, opening and running them.
 
   sekai-projects look              print every project as JSON
   sekai-projects open PATH [WITH]  open a project; WITH is an editor from "look", or terminal, folder, web
   sekai-projects hide PATH         leave a project off the board
   sekai-projects unhide PATH       put it back
+  sekai-projects run PATH ID       start a command that "look" found in this folder, or the one you saved
+  sekai-projects stop ID           stop it, with everything it started
+  sekai-projects log ID            print what it said
+  sekai-projects runs              print what runs, and on which ports
+  sekai-projects ports             print every open port and the program behind it
+  sekai-projects command PATH window|quiet [TEXT]   save your own command for a folder; no TEXT removes it
   sekai-projects panel             open or close the board
 
-Only looks: it never commits, fetches, pushes or changes a project, and never goes online.
+It never commits, fetches, pushes or changes a project. A project's command runs only when you ask for it, as a
+service of your own (sekai-run-ID.service), so it stops completely and does not end with the desktop shell.
 Finds git projects in ~/projects and similar folders, and your own ones in ~, ~/Documents and ~/Desktop.
 More folders: ~/.config/sekai-extras/projects.json, for example {"folders": ["~/work"]}
 """
-import concurrent.futures, glob, json, os, re, shlex, shutil, subprocess, sys, time
+import concurrent.futures, glob, hashlib, json, os, pwd, re, shlex, shutil, signal, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
 CONFIG = (os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") + "/sekai-extras"
@@ -20,7 +27,11 @@ DATA = os.environ.get("XDG_DATA_HOME") or HOME + "/.local/share"
 MENUS = [DATA] + (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") + [DATA + "/flatpak/exports/share", "/var/lib/flatpak/exports/share"]
 SETTINGS = CONFIG + "/projects.json"
 OPENED = STATE + "/projects.json"       # path -> when it was opened from here, and with which editor
-CACHE = (os.environ.get("XDG_RUNTIME_DIR") or "/tmp/sekai-%d" % os.getuid()) + "/sekai-projects.json"
+RUN = os.environ.get("XDG_RUNTIME_DIR") or "/tmp/sekai-%d" % os.getuid()
+CACHE = RUN + "/sekai-projects.json"
+RUNS = RUN + "/sekai-runs"              # one file for each command that was started; gone after logging out
+NEWS = RUNS + "/news"                   # what runs and what ended last; the desktop shell watches this file
+ME = os.path.realpath(__file__)
 
 # everything in these is shown; elsewhere only what you worked on, so other people's code you downloaded stays away
 WORK = ["~/projects", "~/Projects", "~/IdeaProjects", "~/AndroidStudioProjects", "~/Code", "~/code", "~/dev", "~/src", "~/repos", "~/workspace"]
@@ -202,7 +213,7 @@ def unpushed(where, heads):
 
 def tree(path):
     """One working folder: its branch and what is not committed."""
-    t = {"path": path, "branch": "", "changed": 0, "files": [], "behind": 0, "stamp": 0, "gone": False}
+    t = {"path": path, "branch": "", "changed": 0, "files": [], "behind": 0, "stamp": 0, "gone": False, "runs": []}
     try:
         parts = iter(git(path, "status", "--porcelain=v2", "--branch", "-z").decode(errors="replace").split("\0"))
     except Failed:
@@ -269,7 +280,7 @@ def about(path, always, opened):
     if not always and not is_mine(path):
         return None
     p = {"path": path, "short": path.replace(HOME, "~", 1), "name": os.path.basename(path), "kind": kind(path), "ok": True, "remote": False, "site": "",
-         "unpushed": 0, "commits": [], "stash": 0, "fetched": 0, "empty": False, "last": "", "time": 0, "trees": [], "with": opened.get(path, {}).get("with", "")}
+         "unpushed": 0, "commits": [], "stash": 0, "fetched": 0, "empty": False, "last": "", "time": 0, "trees": [], "with": opened.get(path, {}).get("with", ""), "used": opened.get(path, {}).get("used", {})}
     try:
         folders, heads = [], []
         for block in git(path, "worktree", "list", "--porcelain", "-z").decode(errors="replace").split("\0\0"):
@@ -279,6 +290,8 @@ def about(path, always, opened):
                 if "detached" in words:
                     heads.append(words["HEAD"])
         p["trees"] = [tree(f) for f in folders]
+        for t in p["trees"]:
+            t["runs"] = [] if t["gone"] else targets(t["path"])
         p["ok"] = bool(folders) and not any(t["gone"] for t in p["trees"])       # never "all pushed" when it could not be seen
         remotes = lines(path, "remote")
         p["remote"] = bool(remotes)
@@ -413,9 +426,8 @@ def open_with(path, tool):
     return say(ok, "" if ok else "failed")
 
 
-def hide(path, on):
-    if path not in discover():
-        return say(False, "unknown")
+def change(edit):
+    """Change my settings file; a broken one, written by hand, is left alone."""
     try:
         with open(SETTINGS, encoding="utf-8") as f:
             settings = json.load(f)
@@ -423,12 +435,402 @@ def hide(path, on):
         settings = {}
     except (OSError, ValueError):
         settings = None
-    if not isinstance(settings, dict):              # written by hand and broken: do not lose it
+    if not isinstance(settings, dict):
         return say(False, "settings")
-    names = [p for p in settings.get("hidden", []) if p != path]
-    settings["hidden"] = names + [path] if on else names
-    save(SETTINGS, settings)
+    edit(settings); save(SETTINGS, settings)
     return say(True)
+
+
+def hide(path, on):
+    if path not in discover():
+        return say(False, "unknown")
+    def edit(settings):
+        names = [p for p in settings.get("hidden", []) if p != path]
+        settings["hidden"] = names + [path] if on else names
+    return change(edit)
+
+
+def command(path, window, text):
+    if not known(path):
+        return say(False, "unknown")
+    def edit(settings):
+        mine = settings.setdefault("run", {})
+        mine.pop(path, None)
+        if text.strip():
+            mine[path] = {"command": text.strip(), "window": window}
+    return change(edit)
+
+
+# ---- running ---------------------------------------------------------------------------------------
+
+def target(folder, name, text, window=False, **more):
+    key = hashlib.sha256("\0".join([folder, text, str(window)]).encode()).hexdigest()[:12]
+    return {"id": key, "name": name, "command": text, "folder": folder, "window": window, "missing": False, **more}
+
+
+def exists(folder, *names):
+    return any(os.path.exists(folder + "/" + n) for n in names)
+
+
+def node(folder):
+    package = load(folder + "/package.json", {})
+    scripts = package.get("scripts") if isinstance(package.get("scripts"), dict) else {}
+    needs = {**(package.get("dependencies") or {}), **(package.get("devDependencies") or {})}
+    tool = next((t for t, locks in (("pnpm", ["pnpm-lock.yaml"]), ("yarn", ["yarn.lock"]), ("bun", ["bun.lock", "bun.lockb"])) if exists(folder, *locks)), "npm")
+    expo = "expo" in needs
+    order = ["web", "start", "android"] if expo else ["dev", "start", "serve", "web"]
+    names = [n for n in order if n in scripts] + sorted(n for n in scripts if re.fullmatch(r"(dev|start|serve|web):[\w-]+", n) and "build" not in n)
+    missing = bool(needs) and not exists(folder, "node_modules", ".pnp.cjs")
+    found = [target(folder, "install", tool + " install")] if missing and names else []
+    # Expo asks for keys while it runs, except for the web version
+    return found + [target(folder, n, f"{tool} run {n}", window=expo and not n.startswith("web"), missing=missing) for n in names]
+
+
+def commands(folder):
+    """What this folder itself can run."""
+    found = node(folder) if exists(folder, "package.json") else []
+    if exists(folder, "pubspec.yaml") and exists(folder, "lib/main.dart"):
+        found.append(target(folder, "Flutter", "flutter run", window=True))              # asks for a device; r reloads
+    for mark, wrapper, line in (("pom.xml", "mvnw", "spring-boot:run"), ("build.gradle", "gradlew", "bootRun"), ("build.gradle.kts", "gradlew", "bootRun")):
+        try:
+            with open(f"{folder}/{mark}", encoding="utf-8", errors="replace") as f:
+                text = f.read(200000)
+        except OSError:
+            continue
+        if "spring-boot" in text or "springframework.boot" in text:
+            tool = "./" + wrapper if os.access(f"{folder}/{wrapper}", os.X_OK) else "sh " + wrapper if exists(folder, wrapper) else "mvn" if wrapper == "mvnw" else "gradle"
+            found.append(target(folder, "Spring Boot", f"{tool} {line}"))
+    if exists(folder, "Cargo.toml") and exists(folder, "src/main.rs"):
+        found.append(target(folder, "Rust", "cargo run", window=True))
+    if exists(folder, "go.mod") and exists(folder, "main.go"):
+        found.append(target(folder, "Go", "go run ."))
+    if exists(folder, "manage.py"):
+        python = next((f"{v}/bin/python" for v in (".venv", "venv") if exists(folder, v + "/bin/python")), "python3")
+        found.append(target(folder, "Django", python + " manage.py runserver"))
+    return found
+
+
+def targets(folder):
+    own = load(SETTINGS, {}).get("run", {})
+    own = own.get(folder) if isinstance(own, dict) else None
+    mine = [target(folder, "", own["command"], window=bool(own.get("window")), own=True)] if isinstance(own, dict) and isinstance(own.get("command"), str) else []
+    found = commands(folder)[:6]
+    if not found:                                   # several programs side by side
+        for part in children(folder):
+            parts = commands(part)
+            if parts:                               # with "install" first if that is needed
+                found += [{**t, "name": os.path.basename(part) + (": " + t["name"] if t["name"] != "Flutter" else "")} for t in parts[:2 if parts[0]["name"] == "install" else 1]]
+        found = found[:12]
+    if exists(folder, "compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"):
+        found.append(target(folder, "Docker", "docker compose up"))
+    return mine + [t for t in found if not mine or t["id"] != mine[0]["id"]]
+
+
+def unit(key):
+    return f"sekai-run-{key}.service"
+
+
+def record(key):
+    return load(f"{RUNS}/{key}.json", {}) if re.fullmatch("[0-9a-f]{12}", key) else {}
+
+
+def note(rec):
+    save(f"{RUNS}/{rec['id']}.json", rec)
+
+
+def systemctl(*args):
+    try:
+        return subprocess.run(["systemctl", "--user", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return subprocess.CompletedProcess(args, 1, "", "")
+
+
+def services(keys):
+    """What systemd knows about these runs."""
+    if not keys:
+        return {}
+    out = systemctl("show", *map(unit, keys), "-p", "Id,LoadState,ActiveState,MemoryCurrent").stdout
+    found = {}
+    for block in out.strip().split("\n\n"):
+        words = dict(l.split("=", 1) for l in block.splitlines() if "=" in l)
+        m = re.fullmatch(r"sekai-run-([0-9a-f]{12})\.service", words.get("Id", ""))
+        if m and words.get("LoadState") == "loaded":
+            found[m[1]] = words
+    return found
+
+
+def is_up(service):
+    return service.get("ActiveState") in ("active", "activating", "reloading", "deactivating")
+
+
+def tell(ended=None):
+    """Write the news. The time makes an ending new only once."""
+    keys = [f[:-5] for f in os.listdir(RUNS) if f.endswith(".json")] if os.path.isdir(RUNS) else []
+    up = [k for k, v in services(keys).items() if is_up(v) and not (ended and k == ended["id"])]
+    save(NEWS, {"running": len(up), "ended": ended or load(NEWS, {}).get("ended")})
+
+
+# the desktop it is started from: its screen, and which graphics card may draw
+PASS = re.compile(r"PATH|LANG|LC_\w+|SHELL|TERMINAL|BROWSER|EDITOR|DISPLAY|WAYLAND_\w+|HYPRLAND_\w+|XDG_\w+|XCURSOR_\w+|AQ_\w+|VK_\w+|__\w+|DRI_PRIME|MESA_\w+|LIBGL_\w+|GBM_\w+|LIBVA_\w+|GDK_\w+|QT_\w+|SDL_\w+|ELECTRON_\w+|MOZ_\w+|JAVA_HOME|ANDROID_\w+|CHROME_EXECUTABLE|DOCKER_HOST|DBUS_SESSION_BUS_ADDRESS|SSH_AUTH_SOCK")
+
+
+def run(path, key):
+    main = known(path)
+    t = next((t for t in targets(path) if t["id"] == key), None) if main else None
+    if not t:
+        return say(False, "unknown")
+    if t["missing"]:
+        return say(False, "install")
+    if is_up(services([key]).get(key, {})):
+        return say(True, "running")
+    if t["window"] and not terminal():
+        return say(False, "failed")
+    systemctl("reset-failed", unit(key))
+    note({"id": key, "project": main, "tree": path, "folder": t["folder"], "name": t["name"], "command": t["command"], "window": t["window"], "started": time.time()})
+    quoted = " ".join('"%s"' % re.sub(r'(["\\])', r"\\\1", w).replace("%", "%%").replace("$", "$$") for w in (sys.executable, ME))
+    words = ["systemd-run", "--user", "--quiet", "--expand-environment=no", "--unit=" + unit(key), "--description=" + os.path.basename(path) + ": " + t["command"],
+             "-p", "Type=exec", "-p", "TimeoutStopSec=20", "-p", "ExecStopPost=" + quoted + " ended " + key]
+    if "docker" in t["command"] and "compose" in t["command"]:
+        words += ["-p", "ExecStop=" + quoted + " halt " + key]
+    words += [f"--setenv={k}" for k in os.environ if PASS.fullmatch(k)]
+    try:
+        r = subprocess.run(words + [sys.executable, ME, "exec", key], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        r = None
+    if not r or r.returncode:
+        os.unlink(f"{RUNS}/{key}.json")
+        return say(False, "failed")
+    opened = load(OPENED, {}); mine = opened.setdefault(main, {})
+    mine["time"] = int(time.time()); mine.setdefault("used", {})[path] = key; save(OPENED, opened)
+    tell()
+    return say(True, "started")
+
+
+def shell_of(text):
+    shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell or "/bin/sh"
+    return [shell, "-l", "-c", text]
+
+
+def execute(key, inside=False):
+    """Inside the service: become the command. With a window: become the terminal, which calls this again."""
+    rec = record(key)
+    if not rec:
+        return 1
+    os.chdir(rec["folder"]); os.environ["PWD"] = rec["folder"]
+    if rec["window"] and not inside:
+        rec["log"] = os.environ.get("INVOCATION_ID", ""); note(rec)
+        term = terminal(); name = os.path.basename(term)
+        before = {"alacritty": ["-e"], "wezterm": ["start", "--always-new-process", "--"], "ghostty": ["-e"], "konsole": ["-e"], "kgx": ["--"], "xterm": ["-e"]}.get(name, [])
+        os.execvp(term, [term, *before, sys.executable, ME, "inside", key])
+    if inside:
+        rec["scope"] = own_scope(); note(rec)
+        print("$ " + rec["command"], flush=True)
+        code = subprocess.run(shell_of(rec["command"])).returncode
+        try:
+            input(f"\n[{code}] Enter: close ")
+        except (EOFError, KeyboardInterrupt):
+            pass
+        return 0
+    rec["log"] = os.environ.get("INVOCATION_ID", ""); note(rec)
+    words = shell_of(rec["command"])
+    os.execvp(words[0], words)
+
+
+def group():
+    try:
+        with open("/proc/self/cgroup") as f:
+            return f.read().strip().split("::", 1)[-1]
+    except OSError:
+        return ""
+
+
+def own_scope():
+    """Some terminals (kitty, ghostty) move what runs in them out of my service, into a group of its own.
+
+    It is remembered only while nothing but this process is in it, so it can never be a group that holds something else.
+    """
+    end = time.time() + 1
+    while time.time() < end:
+        now = group()
+        if now.endswith(".scope"):
+            try:
+                with open("/sys/fs/cgroup" + now + "/cgroup.procs") as f:
+                    if f.read().split() == [str(os.getpid())]:
+                        return now
+            except OSError:
+                pass
+        time.sleep(0.05)
+    return ""
+
+
+def empty(scope):
+    """End everything in the terminal's group. systemd would not: kitty asks it to leave the rest alone."""
+    def inside():
+        try:
+            with open(f"/sys/fs/cgroup{scope}/cgroup.procs") as f:
+                return [int(p) for p in f.read().split()]
+        except (OSError, ValueError):
+            return []
+    for sign, seconds in ((signal.SIGTERM, 8), (signal.SIGKILL, 1)):
+        for pid in inside():
+            try:
+                os.kill(pid, sign)
+            except OSError:
+                pass
+        end = time.time() + seconds
+        while inside():
+            if time.time() > end:
+                break
+            time.sleep(0.05)
+        else:
+            return
+
+
+def halt(key):
+    """Containers do not end with the command that shows them."""
+    rec = record(key)
+    return subprocess.run(["docker", "compose", "stop", "-t", "10"], cwd=rec["folder"], stdin=subprocess.DEVNULL).returncode if rec else 1
+
+
+def ended(key):
+    """Called by systemd when the command is over."""
+    rec = record(key)
+    if not rec:
+        return 0
+    if rec.get("scope"):                            # the window is gone; so is what ran in it
+        empty(rec["scope"])
+    bad = os.environ.get("SERVICE_RESULT", "success") != "success" and not rec.get("asked")
+    rec.update(over=time.time(), bad=bad, code=os.environ.get("EXIT_STATUS", ""))
+    if rec.get("asked"):
+        os.unlink(f"{RUNS}/{key}.json")             # stopped by you: nothing left to say
+    else:
+        note(rec)
+    name = os.path.basename(rec["tree"])
+    tell({"id": key, "name": name, "bad": bad, "asked": bool(rec.get("asked")), "time": rec["over"]})
+    if bad:
+        said = [l for l in log(rec, 60) if l.strip() and not re.match(r"\s*(>|\$|npm (notice|warn))", l, re.I)]       # not the command itself
+        worst = [l for l in said if re.search(r"error|exception|cannot|not found|in use|failed", l, re.I)][:2] or said[-2:]
+        head = "%s đã dừng vì lỗi" if lang() == "vi" else "%s stopped with an error"
+        subprocess.run(["notify-send", "-a", "Projects", "-i", "dialog-error", "--", head % name, "\n".join(l.strip()[:140] for l in worst).replace("&", "&amp;").replace("<", "&lt;")], timeout=5)
+    return 0
+
+
+def stop(key):
+    rec = record(key)
+    if not rec:
+        return say(False, "gone")
+    if not is_up(services([key]).get(key, {})):     # over already: only forget it
+        systemctl("reset-failed", unit(key)); os.unlink(f"{RUNS}/{key}.json"); tell()
+        return say(True)
+    rec["asked"] = True; note(rec)                  # many programs report an error when they are told to stop
+    ok = systemctl("stop", "--no-block", unit(key)).returncode == 0
+    return say(ok, "" if ok else "failed")
+
+
+def log(rec, count):
+    if not re.fullmatch("[0-9a-f]{32}", rec.get("log", "")):
+        return []
+    try:
+        out = subprocess.run(["journalctl", "--user", "_SYSTEMD_INVOCATION_ID=" + rec["log"], "-o", "cat", "-a", "--no-pager", "-q", "-n", str(count)], capture_output=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    text = re.sub(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[@-Z\\-_])", "", out.decode(errors="replace"))
+    return ["".join(c for c in l.rstrip("\r").rsplit("\r", 1)[-1] if c == "\t" or c >= " ").replace("\t", "    ")[:400] for l in text.splitlines()]
+
+
+# ---- ports -----------------------------------------------------------------------------------------
+
+def sockets(scopes={}):
+    """port -> who listens there: a run of mine, a service of the system, or another program."""
+    try:
+        out = subprocess.run(["ss", "-ltnpeH"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    found = {}
+    for l in out.splitlines():
+        words = l.split()
+        if len(words) < 5 or not words[3].rsplit(":", 1)[-1].isdigit():
+            continue
+        port = int(words[3].rsplit(":", 1)[1]); address = words[3].rsplit(":", 1)[0]
+        group = (re.search(r" cgroup:(\S+)", l) or ["", ""])[1]
+        m = re.search(r"/sekai-run-([0-9a-f]{12})\.service", group); who = re.search(r'\(\("([^"]*)",pid=(\d+)', l)
+        service = re.search(r"^/system\.slice/(?:.*/)?([^/]+)\.service", group)
+        one = {"port": port, "run": m[1] if m else scopes.get(group, ""), "program": who[1] if who else "", "pid": int(who[2]) if who else 0, "service": service[1].replace("\\x2d", "-") if service else "",
+               "local": address.startswith(("127.", "[::1]", "[::ffff:127."))}
+        old = found.get(port)
+        found[port] = {**one, "local": one["local"] and old["local"]} if old else one
+    return found
+
+
+def containers(folder):
+    try:
+        out = subprocess.run(["docker", "compose", "ps", "--format", "json"], cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=6).stdout.strip()
+        rows = json.loads(out) if out.startswith("[") else [json.loads(l) for l in out.splitlines()]
+        return {p["PublishedPort"] for r in rows for p in r.get("Publishers") or [] if p.get("PublishedPort")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+        return set()
+
+
+def best_first(ports, said):
+    """The page to open comes first: the port that the program itself wrote as an address."""
+    named = [int(n) for l in said for n in re.findall(r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})", l)]
+    return sorted(ports, key=lambda p: (named.index(p) if p in named else 99, p))
+
+
+def clash(said, open_ports):
+    for l in reversed(said):
+        if re.search(r"EADDRINUSE|(already|address|is) in use|being used by", l, re.I):
+            m = re.search(r"port[ :]+(\d{2,5})|:(\d{2,5})\b", l, re.I)
+            if m:
+                port = int(m[1] or m[2]); by = open_ports.get(port)
+                return {"port": port, "by": (by["service"] or by["program"]) if by else "", "run": by["run"] if by else ""}
+    return None
+
+
+def records():
+    return [r for r in (record(f[:-5]) for f in (sorted(os.listdir(RUNS)) if os.path.isdir(RUNS) else []) if f.endswith(".json")) if r]
+
+
+def scopes_of(recs):
+    return {r["scope"]: r["id"] for r in recs if r.get("scope") and "over" not in r}
+
+
+def runs():
+    recs = records()
+    up = services([r["id"] for r in recs]); ports = sockets(scopes_of(recs)) if recs else {}
+    out = []
+    for r in recs:
+        s = up.get(r["id"], {}); live = is_up(s)
+        if not live and "over" not in r and time.time() - r["started"] < 5:
+            live = True                             # just being started
+        one = {k: r.get(k, "") for k in ("id", "project", "tree", "folder", "name", "command", "window")}
+        one.update(state="stopping" if live and r.get("asked") else "running" if live else "failed" if r.get("bad") else "done", since=r["started"], over=r.get("over", 0),
+                   code=r.get("code", ""), memory=int(s["MemoryCurrent"]) if live and s.get("MemoryCurrent", "").isdigit() else 0, ports=[], clash=None)
+        if live:
+            mine = {p for p, w in ports.items() if w["run"] == r["id"] and p < 32768 and p != 9229}      # above: picked at random; 9229: Node's debugger
+            if "docker" in r["command"] and "compose" in r["command"]:
+                mine |= containers(r["folder"])
+            one["ports"] = best_first(mine, log(r, 200) if len(mine) > 1 else [])
+        elif r.get("asked"):
+            continue                                # stopped by you: nothing left to say
+        elif r.get("bad"):
+            one["clash"] = clash(log(r, 80), ports)
+        out.append(one)
+    if not os.path.exists(NEWS):
+        tell()
+    return out
+
+
+def all_ports():
+    names = {r["id"]: os.path.basename(r["tree"]) for r in runs()}; mains = discover()
+    out = []
+    for w in sorted(sockets(scopes_of(records())).values(), key=lambda w: w["port"]):
+        try:
+            where = os.readlink(f"/proc/{w['pid']}/cwd") if w["pid"] else ""
+        except OSError:
+            where = ""
+        out.append({**w, "project": names.get(w["run"], "") or next((os.path.basename(m) for m in mains if (where + "/").startswith(m + "/")), "")})
+    return out
 
 
 def main(args):
@@ -443,6 +845,20 @@ def main(args):
         return open_with(args[1], tool) if tool in ("", "terminal", "folder", "web") or tool in EDITORS else say(False, "unknown")
     if verb in ("hide", "unhide") and len(args) == 2:
         return hide(args[1], verb == "hide")
+    if verb == "run" and len(args) == 3:
+        return run(args[1], args[2])
+    if verb == "stop" and len(args) == 2:
+        return stop(args[1])
+    if verb == "log" and len(args) == 2:
+        print(json.dumps({"lines": log(record(args[1]), 300)}, ensure_ascii=False))
+        return 0
+    if verb in ("runs", "ports") and len(args) == 1:
+        print(json.dumps({"lang": lang(), verb: runs() if verb == "runs" else all_ports()}, ensure_ascii=False))
+        return 0
+    if verb == "command" and len(args) in (3, 4) and args[2] in ("window", "quiet"):
+        return command(args[1], args[2] == "window", args[3] if len(args) == 4 else "")
+    if verb in ("exec", "inside", "halt", "ended") and len(args) == 2:          # called by the service itself
+        return execute(args[1], verb == "inside") if verb in ("exec", "inside") else halt(args[1]) if verb == "halt" else ended(args[1])
     print(__doc__.strip())
     return 0 if verb in ("-h", "--help", "help") else 2
 
