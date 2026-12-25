@@ -10,7 +10,7 @@ not() { ! "$@"; }
 
 # stand-ins for programs the test machine may not have
 mkdir -p "$T/fake"
-for p in hyprctl qs pw-play dbus-monitor notify-send udisksctl; do printf '#!/bin/sh\nexit 0\n' > "$T/fake/$p"; chmod +x "$T/fake/$p"; done
+for p in hyprctl qs pw-play dbus-monitor notify-send udisksctl wl-copy; do printf '#!/bin/sh\nexit 0\n' > "$T/fake/$p"; chmod +x "$T/fake/$p"; done
 export PATH="$T/fake:$PATH" HOME="$T/home"; unset XDG_CONFIG_HOME
 C=$HOME/.config/hypr/custom
 inst() { "$HERE/install.sh" "$@"; }
