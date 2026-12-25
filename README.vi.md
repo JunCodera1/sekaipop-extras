@@ -25,6 +25,7 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 - **Game Hub**: các game thành thẻ. Mở, đóng, xem tiến độ tải và giờ chơi. Chế độ game dọn bộ nhớ trong lúc bạn chơi.
 - **Chăm máy**: app nào đang ngốn RAM, kèm nút tắt, một nút để dọn dẹp, và nút kiểm tra xem mạng chậm do đâu.
 - **Bảng dự án**: các project git của bạn, cái nào chưa commit hay chưa đẩy, bấm một cái là mở bằng trình viết code, có nút để chạy, và tổng kết tuần để viết báo cáo.
+- **Thẻ máy chiếu**: cắm máy chiếu hoặc TV là màn hình tự hiện lên. Thông báo được ẩn, máy không tự ngủ, và bạn chọn tiếng phát ở đâu. Chỉ dành cho Hyprland chạy trong KWin.
 - **Miyu**, bạn chibi: ngủ khi bạn rời máy, nhảy theo nhạc, đổ mồ hôi khi máy nóng.
 - **Âm thanh** khi đăng nhập, mở/đóng cửa sổ, đổi workspace, có thông báo, chụp màn hình, cắm/rút thiết bị và sạc. Tự im khi đang chơi game hoặc xem toàn màn hình.
 - **Vuốt 3 ngón** (tùy chọn): trái/phải đổi workspace, lên mở danh sách, xuống đóng. Chỉ dành cho Hyprland chạy *bên trong* trình quản lý khác như KWin; chạy trực tiếp thì SekaiPop đã có sẵn cử chỉ.
@@ -61,6 +62,7 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 | Ctrl+Super+G | Game Hub, cũng có trong menu ứng dụng |
 | Ctrl+Super+X | Bảng Chăm máy, cũng có trong menu ứng dụng |
 | Ctrl+Super+P | Bảng dự án, cũng có trong menu ứng dụng |
+| Ctrl+Super+H | Thẻ máy chiếu |
 | Ctrl+Super+C | Bật/tắt Miyu |
 | Ctrl+Super+M | Bật/tắt toàn bộ âm thanh |
 
@@ -72,6 +74,14 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 - Ổ mã hóa có hiện ra nhưng không mở khóa được ở đây.
 - Xem file điện thoại cần Dolphin, kio-extras và chọn "Truyền tệp" trên máy. Chiếu màn hình cần scrcpy, android-tools và bật Gỡ lỗi USB.
 - Bảng theo ngôn ngữ hệ thống (Anh hoặc Việt). Muốn chọn thì ghi `en` hoặc `vi` vào `~/.config/sekai-extras/lang`.
+
+## Máy chiếu hoặc TV
+
+- Chỉ dùng được khi Hyprland chạy trong KWin và có `kscreen-doctor` (gói libkscreen). Chạy trực tiếp thì Hyprland tự lo màn hình, thẻ này không làm gì.
+- Màn hình được chiếu một lần lúc cắm dây. Sau đó bạn tự sắp xếp khác đi thì được giữ nguyên.
+- Tiếng vẫn phát ở chỗ cũ cho tới khi bạn chọn máy chiếu. Lựa chọn này được nhớ cho lần sau, và lúc đó phím âm lượng chỉnh tiếng của máy chiếu.
+- Rút dây thì thông báo và âm thanh về như cũ. Trạng thái cũ được ghi lại trước, nên máy treo hay mất điện cũng không sao: lần đăng nhập sau sẽ được trả lại.
+- Những gì bạn tự đổi trong lúc đó thì không bị đụng tới.
 
 ## Game Hub
 
@@ -180,17 +190,18 @@ sekai-sound mute close          # hoặc: unmute close
 
 ## Các file được thêm
 
-- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-net`, `sekai-projects`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
+- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-net`, `sekai-projects`, `sekai-projector`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
 - `~/.config/quickshell/sekai-tabs/`: danh sách cửa sổ, các bảng và Miyu
 - `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`, `sekai-care/`, `sekai-projects/`: nút trên thanh. Hiện, ẩn hoặc đổi chỗ trong Settings > Bar > Modules
 - `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`, `sekai-projects.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, và một dòng trong `custom/keybinds.lua` để nạp nó
 - `~/.local/share/sekai-sounds/` (giữ lại khi gỡ)
+- `~/.config/sekai-extras/projector.json`, lựa chọn của bạn trong thẻ máy chiếu, và khi đang cắm thì có thêm `~/.local/state/sekai-extras/projector.json`
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, chỉ khi `swipe on`
 
 ## Đã thử trên
 
-Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập; **Kết nối lại** và **Dùng 5 GHz** mới thử với NetworkManager giả.
+Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập; **Kết nối lại** và **Dùng 5 GHz** mới thử với NetworkManager giả. Thẻ máy chiếu mới thử với màn hình ảo và loa giả.
 
 Kiểm tra: `tests/run.sh`
 

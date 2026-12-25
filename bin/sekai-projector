@@ -1,0 +1,339 @@
+#!/usr/bin/python3 -I
+"""A projector or TV on the cable, for SekaiPop running inside KWin.
+  sekai-projector watch      for the panel: shows your screen on whatever is plugged in, keeps the computer awake
+                             and holds notifications back, and puts everything back once it is unplugged
+  sekai-projector panel      open or close the panel
+  sekai-projector status     print what is plugged in, change nothing
+  sekai-projector restore    put notifications and sound back now
+While watching, lines on standard input change things: {"set": "picture", "to": false}. Names: picture, awake, quiet, sound.
+What it changes is written down first (~/.local/state/sekai-extras/projector.json), so a crash or a power cut loses nothing.
+Sound never moves to the projector unless you ask for it."""
+import fcntl, glob, json, os, select, subprocess, sys, time
+PLAIN = dict(os.environ, LC_ALL="C")      # the same words in every language
+HOME = os.path.expanduser("~")
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+PREFS = HOME + "/.config/sekai-extras/projector.json"
+BEFORE = HOME + "/.local/state/sekai-extras/projector.json"
+KEY = "default.configured.audio.sink"
+SETTLE, GONE, BLANK = 8, 3, 8          # seconds: screens and sound outputs turn up late, and a cable can blink
+# BLANK: looks before "no default sound output" is believed, since a sound server that has just started says that too
+
+def read(path):
+    try:
+        with open(path, errors="replace") as f: return f.read().strip()
+    except OSError: return ""
+
+def load(path):
+    try: data = json.loads(read(path))
+    except ValueError: return None
+    return data if isinstance(data, dict) else None
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as f: json.dump(data, f)
+    os.replace(path + ".new", path)
+
+def run(*cmd, env=None):
+    """The output, or None if it failed."""
+    try: p = subprocess.run(cmd, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, timeout=6, env=env)
+    except (OSError, subprocess.TimeoutExpired): return None
+    return p.stdout if p.returncode == 0 else None
+
+def language():
+    chosen = read(HOME + "/.config/sekai-extras/lang")
+    return (chosen or os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "en")[:2]
+
+# ---- screens, which belong to the KWin that Hyprland runs in
+def host():
+    """The Wayland display of that KWin, or "" when Hyprland has the screen to itself."""
+    if "SEKAI_PROJECTOR_HOST" in os.environ: return os.environ["SEKAI_PROJECTOR_HOST"]
+    pid = read("%s/hypr/%s/hyprland.lock" % (RUNTIME, os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", ""))).split("\n")[0]
+    for item in read("/proc/%s/environ" % pid).split("\0") if pid.isdigit() else []:
+        if item.startswith("WAYLAND_DISPLAY="): return item[16:]
+    return ""
+
+def kscreen(*args):
+    display = host()
+    if not display: return None
+    return run("kscreen-doctor", *args, env=dict(os.environ, WAYLAND_DISPLAY=display, QT_QPA_PLATFORM="wayland"))
+
+def is_inner(name): return name.startswith(("eDP", "LVDS", "DSI")) or name == os.environ.get("SEKAI_PROJECTOR_INNER")
+
+def screens():
+    """(the built-in screen, the others), or None when KWin does not answer."""
+    try: found = [o for o in json.loads(kscreen("-j") or "")["outputs"] if o["connected"]]
+    except (ValueError, KeyError, TypeError): return None
+    inner = next((o for o in found if is_inner(o["name"])), None)
+    return inner, [o for o in found if not is_inner(o["name"])]
+
+def edid_name(data):
+    """The name a screen gives itself."""
+    for at in (54, 72, 90, 108):
+        if data[at:at + 5] == b"\0\0\0\xfc\0":
+            return "".join(c for c in data[at + 5:at + 18].decode("ascii", "replace").split("\n")[0] if c.isprintable()).strip()
+    return ""
+
+def screen_name(output):
+    for path in glob.glob("/sys/class/drm/card*-%s/edid" % glob.escape(output)):
+        try:
+            with open(path, "rb") as f: name = edid_name(f.read())
+        except OSError: continue
+        if name: return name
+    return ""
+
+# ---- sound
+def outputs(sinks):
+    """Real outputs that can play now, the one the system prefers first."""
+    out = []
+    for s in sinks:
+        info = s.get("properties") or {}
+        if info.get("node.virtual") == "true" or "device.id" not in info: continue
+        port = next((p for p in s.get("ports") or [] if p["name"] == s.get("active_port")), {})
+        if port.get("availability") == "not available": continue
+        kind = {"HDMI": "screen", "Speaker": "speaker", "Headphones": "jack", "Headset": "jack"}.get(port.get("type"), "other")
+        if info.get("device.bus") == "bluetooth": kind = "bluetooth"
+        out.append((int(info.get("priority.session") or 0), dict(id=s["name"], kind=kind, name=s.get("description") or s["name"])))
+    return [o for _, o in sorted(out, key=lambda item: -item[0])]
+
+def sound_outputs():
+    try: return outputs(json.loads(run("pactl", "-f", "json", "list", "sinks", env=PLAIN) or ""))
+    except (ValueError, KeyError, TypeError): return None
+
+def chosen_sink():
+    """The default you set, "" if you never set one, None if there is no answer."""
+    text = run("pw-metadata", "-n", "default", "0", KEY)
+    if text is None or 'Found "default" metadata' not in text: return None      # the sound server is starting
+    for line in text.splitlines():
+        if "key:'%s'" % KEY in line:
+            try: return json.loads(line.split("value:'", 1)[1].rsplit("' type:", 1)[0])["name"]
+            except (IndexError, ValueError, KeyError): pass
+    return ""
+
+def choose_sink(name):
+    """Also takes an output that is away now, such as headphones that are switched off: it is used once it is back."""
+    what = ["0", KEY, json.dumps(dict(name=name)), "Spa:String:JSON"] if name else ["-d", "0", KEY]
+    return run("pw-metadata", "-n", "default", *what) is not None
+
+def target(outs, before, sound, pick):
+    """Which default sink gives the wanted sound. EasyEffects is a default sink that is no real output:
+    it then plays on the preferred real one, so a real one is chosen only where that would be wrong."""
+    names = [o["id"] for o in outs]; preferred = outs[0]["id"] if outs else ""
+    here = [o["id"] for o in outs if o["kind"] != "screen"]; screen = [o["id"] for o in outs if o["kind"] == "screen"]
+    if sound == "screen" and screen: want = screen[0]
+    elif pick in names: want = pick
+    elif before in here: return before
+    elif preferred in screen and here: want = here[0]
+    else: return before
+    return before if before not in names and want == preferred else want
+
+# ---- notifications
+def shell(*args): return run("qs", "-c", "sekaipop", "ipc", "call", "options", *args)
+def notifying():
+    said = (shell("get", "notify.on") or "").strip()
+    return {"notify.on = true": True, "notify.on = false": False}.get(said)
+def notify(on): return shell("set", "notify.on", "true" if on else "false") is not None and notifying() == on
+
+class Projector:
+    def __init__(self):
+        kept = load(PREFS) or {}
+        self.prefs = dict(awake=kept.get("awake") is not False, quiet=kept.get("quiet") is not False, sound="screen" if kept.get("sound") == "screen" else "here")
+        self.before = load(BEFORE)      # as things were, while something is plugged in
+        self.on = False
+        self.gone = None                # when the last screen went away
+        self.blank = 0                  # looks in a row that found no default sound output
+        self.awake = None               # the process that keeps the computer awake
+        self.fresh()
+
+    def fresh(self):
+        self.picture = True; self.placed = False; self.tries = 0; self.pick = ""; self.sorted = None; self.hands_off = False
+
+    def write(self):
+        save(BEFORE, self.before)
+
+    def step(self, now):
+        """One look. Returns what the panel shows, and whether to look again soon."""
+        seen = screens()
+        if seen is None: return dict(self.look([], None), host=bool(host())), self.before is not None
+        inner, others = seen
+        if others:
+            if self.gone is not None: self.gone = None; self.placed = False; self.tries = 0       # back after a blink
+            if not self.on: self.on = True; self.fresh()
+            if self.before is None:
+                self.before = dict(sink=None, pinned=None, quieted=False); self.write()
+            waiting = [self.place(inner, others), self.hush(), self.play()]
+            self.stay_awake(self.prefs["awake"])
+            if waiting[0]: others = (screens() or seen)[1]
+            return self.look(others, inner), any(waiting)
+        if self.on or self.before is not None:
+            if self.gone is None: self.gone = now
+            if now - self.gone < GONE and self.on: return self.look([], inner), True
+            self.on = False; self.stay_awake(False); self.gone = None
+            return self.look([], inner), not self.restore()
+        return self.look([], inner), False
+
+    def look(self, others, inner):
+        outs = sound_outputs() or [] if others else []
+        now = chosen_sink() if others else ""
+        return dict(lang=language(), host=True, on=self.on, picture=self.picture, awake=self.prefs["awake"], quiet=self.prefs["quiet"],
+                    screens=[dict(id=o["name"], name=screen_name(o["name"]), shown=bool(inner and o["enabled"] and o["replicationSource"] == inner["id"])) for o in others],
+                    sounds=outs, sound=now if now in [o["id"] for o in outs] else outs[0]["id"] if outs else "")
+
+    def default(self):
+        """The default sink, or None while it is not clear yet."""
+        now = chosen_sink()
+        self.blank = self.blank + 1 if now == "" else 0
+        return None if now == "" and self.blank < BLANK else now
+
+    # each of these returns True while it still has something to do
+    def place(self, inner, others):
+        """Once for each time something is plugged in: what you arrange afterwards stays."""
+        if self.placed or not inner or not inner["enabled"]: return False
+        args = []
+        for o in others:
+            if not self.picture:
+                if o["enabled"]: args.append("output.%s.disable" % o["name"])
+            elif not o["enabled"] or o["replicationSource"] != inner["id"]:
+                args += ["output.%s.enable" % o["name"], "output.%s.mirror.%s" % (o["name"], inner["name"])]
+        if not args: self.placed = True; return False
+        self.tries += 1
+        kscreen(*args)
+        if self.tries >= 4: self.placed = True
+        return True
+
+    def hush(self):
+        if not self.prefs["quiet"] or self.before.get("asked"): return False
+        on = notifying()
+        if on is None: return True
+        if on:
+            self.before["quieted"] = True; self.write()
+            if not notify(False): return True
+        self.before["asked"] = True; self.write()
+        return False
+
+    def unhush(self):
+        if self.before.get("quieted"):
+            on = notifying()
+            if on is None or not on and not notify(True): return False
+        self.before.update(quieted=False, asked=False); self.write()
+        return True
+
+    def play(self):
+        outs = sound_outputs()
+        now = "" if self.before["sink"] == "" and not self.before["pinned"] and chosen_sink() == "" else self.default()
+        if outs is None or now is None: return True
+        if self.before["sink"] is None: self.before["sink"] = now; self.write()
+        if self.hands_off or now != (self.before["pinned"] or self.before["sink"]): self.hands_off = True; return False
+        want = target(outs, self.before["sink"], self.prefs["sound"], self.pick)
+        if want == now: return False
+        old = self.before["pinned"]
+        self.before["pinned"] = None if want == self.before["sink"] else want; self.write()
+        if choose_sink(want): return False
+        self.before["pinned"] = old; self.write()
+        return True
+
+    def stay_awake(self, on):
+        alive = self.awake is not None and self.awake.poll() is None
+        if on and not alive:
+            # ends with this program, whatever ends it: cat stops when its input closes
+            try: self.awake = subprocess.Popen(["systemd-inhibit", "--what=idle", "--who=sekai-projector", "--why=Showing the screen on a projector", "cat"],
+                                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError: self.awake = None
+        elif not on and self.awake is not None:
+            self.awake.stdin.close()
+            try: self.awake.wait(3)
+            except subprocess.TimeoutExpired: self.awake.terminate()
+            self.awake = None
+
+    def restore(self):
+        """Put back what was changed, unless you changed it again since."""
+        if self.before is None: return True
+        if not self.unhush(): return False
+        if self.before.get("pinned"):
+            now = self.default()
+            if now is None or now == self.before["pinned"] and not choose_sink(self.before["sink"]): return False
+        self.before = None
+        try: os.remove(BEFORE)
+        except FileNotFoundError: pass
+        return True
+
+    def change(self, line):
+        try: order = json.loads(line); name, to = order["set"], order["to"]
+        except (ValueError, KeyError, TypeError): return
+        if name == "picture": self.picture = bool(to); self.placed = False; self.tries = 0
+        elif name == "awake": self.prefs["awake"] = bool(to)
+        elif name == "quiet":
+            self.prefs["quiet"] = bool(to)
+            if not to and self.before is not None: self.unhush()
+        elif name == "sound":
+            kind = next((o["kind"] for o in sound_outputs() or [] if o["id"] == to), None)
+            if not kind: return
+            self.prefs["sound"] = "screen" if kind == "screen" else "here"; self.pick = to
+            if self.before is not None:
+                self.hands_off = False
+                now = chosen_sink()          # picking here takes over from a choice made elsewhere
+                if now and self.before["sink"] is not None and now != (self.before["pinned"] or self.before["sink"]):
+                    self.before["pinned"] = now; self.write()
+        else: return
+        if name != "picture": save(PREFS, self.prefs)
+
+def lines(text): return [l for l in text.decode(errors="replace").splitlines() if l.strip()]
+
+def watch():
+    """Ends when standard input closes, so it never outlives the panel."""
+    lock = open(RUNTIME + "/sekai-projector.lock", "w"); fcntl.flock(lock, fcntl.LOCK_EX)      # after a reload, wait for the old one
+    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    plug = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=drm"], **quiet)
+    audio = None; listen_from = 0
+    me = Projector(); last = None; until = time.monotonic() + SETTLE
+    try:
+        while True:
+            now = time.monotonic()
+            state, again = me.step(now)
+            text = json.dumps(state)
+            if text != last: print(text, flush=True); last = text
+            if me.on and audio is None and now >= listen_from: audio = subprocess.Popen(["pactl", "subscribe"], env=PLAIN, **quiet)
+            elif not me.on and audio is not None: audio.terminate(); audio.wait(); audio = None
+            poll = select.poll(); poll.register(0, select.POLLIN)
+            files = {0: "order", plug.stdout.fileno(): "plug"}
+            if audio is not None: files[audio.stdout.fileno()] = "audio"
+            for fd in files: poll.register(fd, select.POLLIN)
+            # soon while things settle, slowly while something will not answer, otherwise only when something happens
+            end = None if not (again or now < until) else now + (0.7 if now < until else 5)
+            while True:
+                left = None if end is None else max(0, end - time.monotonic()) * 1000
+                ready = poll.poll(left)
+                if not ready: break
+                act = False
+                for fd, _ in ready:
+                    data = os.read(fd, 65536)
+                    if not data:
+                        if files[fd] != "audio": return             # the panel is gone, or starts this again
+                        # the sound server restarted, as some computers do after sleep: listen again
+                        audio.kill(); audio.wait(); audio = None; act = True
+                        until = time.monotonic() + SETTLE; listen_from = time.monotonic() + 2
+                        continue
+                    if files[fd] == "order":
+                        for line in lines(data): me.change(line)
+                        until = max(until, time.monotonic() + 2); act = True
+                    elif files[fd] == "plug": until = time.monotonic() + SETTLE; act = True
+                    elif any(("'new'" in l or "'remove'" in l) and (" sink #" in l or " card #" in l) or " on server" in l for l in lines(data)):
+                        until = max(until, time.monotonic() + 3); act = True
+                if act: time.sleep(0.15); break
+    finally:
+        me.stay_awake(False)
+        for p in (plug, audio):
+            if p is not None: p.kill(); p.wait()
+
+def main(args):
+    verb = args[0] if len(args) == 1 else ""
+    if verb == "watch": watch()
+    elif verb == "panel": return run("qs", "-c", "sekai-tabs", "ipc", "call", "projector", "toggle") is None
+    elif verb == "status":
+        inner, others = screens() or (None, [])
+        print(json.dumps(dict(Projector().look(others, inner), on=bool(others), host=bool(host())), indent=1))
+    elif verb == "restore": return not Projector().restore()
+    else: print(__doc__, file=sys.stderr); return 2
+
+if __name__ == "__main__":
+    try: sys.exit(main(sys.argv[1:]))
+    except (KeyboardInterrupt, BrokenPipeError): sys.exit(1)

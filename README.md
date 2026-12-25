@@ -25,6 +25,7 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 - **Game hub**: your games as cards. Play, close, see download progress and time played. Game mode frees memory while you play.
 - **Care**: which programs fill the memory, with a button to close them, one button to clean up, and a check that says why the network is slow.
 - **Project board**: your git projects, what is not committed or pushed, one click to open them in your editor, a button to run them, and your week as a report.
+- **Projector card**: plug in a projector or TV and your screen appears on it. Notifications hide, the computer stays awake, and you choose where the sound goes. Only for Hyprland running inside KWin.
 - **Miyu**, a chibi friend: sleeps when you leave, dances to your music, sweats when the laptop is hot.
 - **Sound effects** for login, windows, workspaces, notifications, screenshots, devices and the charger. They stay silent while a game or full-screen window is in front.
 - **Three-finger swipes** (optional): left/right changes workspace, up opens the window list, down closes it. Only for Hyprland running *inside* another compositor such as KWin; on its own, SekaiPop already has gestures.
@@ -61,6 +62,7 @@ This adds a udev rule that lets the person signed in at the computer read the to
 | Ctrl+Super+G | Game hub, also in the application menu |
 | Ctrl+Super+X | Care panel, also in the application menu |
 | Ctrl+Super+P | Project board, also in the application menu |
+| Ctrl+Super+H | Projector card |
 | Ctrl+Super+C | Miyu on or off |
 | Ctrl+Super+M | All sounds on or off |
 
@@ -72,6 +74,14 @@ This adds a udev rule that lets the person signed in at the computer read the to
 - Encrypted drives are shown but cannot be unlocked here.
 - Phone files need Dolphin and kio-extras, and "File transfer" chosen on the phone. Mirroring needs scrcpy, android-tools, and USB debugging turned on.
 - The panel follows your system language (English or Vietnamese). To choose, put `en` or `vi` in `~/.config/sekai-extras/lang`.
+
+## Projector or TV
+
+- Only when Hyprland runs inside KWin, and with `kscreen-doctor` (package libkscreen). On its own, Hyprland handles screens itself and the card does nothing.
+- Your screen is copied once, when the cable goes in. If you arrange the screens differently afterwards, that stays.
+- Sound stays where it was until you pick the projector. That choice is remembered for the next time, and the volume keys then control the projector.
+- Unplugging puts notifications and sound back. What they were is written down first, so a crash or a power cut does not leave them changed: it is put right at the next login.
+- Anything you change yourself in between is left alone.
 
 ## Game hub
 
@@ -180,17 +190,18 @@ sekai-sound mute close          # or: unmute close
 
 ## Files it adds
 
-- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-net`, `sekai-projects`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
+- `~/.local/bin/`: `sekai-devices`, `sekai-games`, `sekai-care`, `sekai-net`, `sekai-projects`, `sekai-projector`, `sekai-sound`, `sekai-swipe`, `sekai-tabs-run`
 - `~/.config/quickshell/sekai-tabs/`: the window list, the panels and Miyu
 - `~/.config/sekaipop/plugins/sekai-devices/`, `sekai-games/`, `sekai-care/`, `sekai-projects/`: the bar entry. Show, hide or move it in Settings > Bar > Modules
 - `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`, `sekai-projects.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, and one line in `custom/keybinds.lua` that loads it
 - `~/.local/share/sekai-sounds/` (kept when you uninstall)
+- `~/.config/sekai-extras/projector.json`, your choices in the projector card, and while one is plugged in `~/.local/state/sekai-extras/projector.json`
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, only with `swipe on`
 
 ## Tested on
 
-One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far, and **Reconnect** and **Use 5 GHz** only with a stand-in for NetworkManager.
+One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far, and **Reconnect** and **Use 5 GHz** only with a stand-in for NetworkManager. The projector card has only been tested with virtual screens and made-up sound outputs.
 
 Tests: `tests/run.sh`
 

@@ -10,7 +10,7 @@ not() { ! "$@"; }
 
 # stand-ins for programs the test machine may not have
 mkdir -p "$T/fake"
-for p in hyprctl qs pw-play dbus-monitor notify-send udisksctl wl-copy; do printf '#!/bin/sh\nexit 0\n' > "$T/fake/$p"; chmod +x "$T/fake/$p"; done
+for p in hyprctl qs pw-play dbus-monitor notify-send udisksctl wl-copy pactl pw-metadata; do printf '#!/bin/sh\nexit 0\n' > "$T/fake/$p"; chmod +x "$T/fake/$p"; done
 export PATH="$T/fake:$PATH" HOME="$T/home"; unset XDG_CONFIG_HOME
 C=$HOME/.config/hypr/custom
 inst() { "$HERE/install.sh" "$@"; }
@@ -20,11 +20,12 @@ ok "refuses without SekaiPop" not inst
 ok "and leaves nothing behind" test ! -e "$HOME/.local"
 mkdir -p "$C"; printf -- '-- mine\nhl.bind("X", 1)' > "$C/keybinds.lua"; cp "$C/keybinds.lua" "$T/before"; echo >> "$T/before"
 ok "installs" inst
-for p in sekai-devices sekai-games sekai-care sekai-net sekai-projects sekai-sound sekai-swipe sekai-tabs-run; do ok "$p is runnable" test -x "$HOME/.local/bin/$p"; done
+for p in sekai-devices sekai-games sekai-care sekai-net sekai-projects sekai-projector sekai-sound sekai-swipe sekai-tabs-run; do ok "$p is runnable" test -x "$HOME/.local/bin/$p"; done
 ok "window list in place" test -s "$HOME/.config/quickshell/sekai-tabs/shell.qml" -a -s "$HOME/.config/quickshell/sekai-tabs/Devices.qml"
 ok "menu entry uses the full path" grep -qxF "Exec=\"$HOME/.local/bin/sekai-devices\" panel" "$HOME/.local/share/applications/sekai-devices.desktop"
 for p in plugin.json Bar.qml Popup.qml Service.qml DeviceState.qml DeviceList.qml; do ok "bar entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-devices/$p"; done
 ok "game card in place" test -s "$HOME/.config/quickshell/sekai-tabs/GameGuard.qml"
+ok "projector card in place" test -s "$HOME/.config/quickshell/sekai-tabs/Projector.qml"
 for p in plugin.json Bar.qml Popup.qml Service.qml GameState.qml GameCover.qml; do ok "games entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-games/$p"; done
 ok "games menu entry uses the full path" grep -qxF "Exec=\"$HOME/.local/bin/sekai-games\" panel" "$HOME/.local/share/applications/sekai-games.desktop"
 for p in plugin.json Bar.qml Popup.qml Service.qml CareState.qml; do ok "care entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-care/$p"; done
@@ -71,6 +72,7 @@ ok "projects" python3 -I "$HERE/tests/projects.py" "$HERE/bin/sekai-projects"
 ok "week" python3 -I "$HERE/tests/week.py" "$HERE/bin/sekai-projects"
 ok "running projects" python3 -I "$HERE/tests/runs.py" "$HERE/bin/sekai-projects"
 case $said in *SKIPPED*) echo "     ($said)" ;; esac
+ok "projector" python3 -I "$HERE/tests/projector.py" "$HERE/bin/sekai-projector"
 ok "games" python3 -I "$HERE/tests/games.py" "$HERE/bin/sekai-games"
 if command -v luac >/dev/null; then ok "lua is valid" luac -p "$HERE/hypr/sekai-extras.lua"; fi
 

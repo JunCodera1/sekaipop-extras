@@ -10,12 +10,12 @@ SOUNDS=$HOME/.local/share/sekai-sounds
 MENU=$HOME/.local/share/applications
 RULE=/etc/udev/rules.d/70-sekai-touchpad.rules
 LINE='pcall(require, "custom.sekai-extras") -- added by sekaipop-extras'
-QML=(DeviceState.qml DeviceList.qml Devices.qml GameState.qml GameCover.qml Games.qml GameGuard.qml CareState.qml CareBook.qml CareTrend.qml CareDetail.qml NetState.qml NetCheck.qml Care.qml ProjectState.qml Projects.qml ProjectRun.qml ProjectWeek.qml ChibiSprite.qml Chibi.qml shell.qml)
+QML=(DeviceState.qml DeviceList.qml Devices.qml GameState.qml GameCover.qml Games.qml GameGuard.qml CareState.qml CareBook.qml CareTrend.qml CareDetail.qml NetState.qml NetCheck.qml Care.qml ProjectState.qml Projects.qml ProjectRun.qml ProjectWeek.qml Projector.qml ChibiSprite.qml Chibi.qml shell.qml)
 ART=(miyu.webp CREDITS.md)                               # the character and who made her
 ENTRIES=(sekai-devices sekai-games sekai-care sekai-projects)   # in the bar and in the application menu
 declare -A SHARED=([sekai-devices]="DeviceState.qml DeviceList.qml" [sekai-games]="GameState.qml GameCover.qml" [sekai-care]="CareState.qml" [sekai-projects]="ProjectState.qml")   # a bar entry needs its own copy of these
 ENTRY=(plugin.json Service.qml Bar.qml Popup.qml)
-SCRIPTS=(sekai-devices sekai-games sekai-care sekai-net sekai-projects sekai-sound sekai-swipe sekai-tabs-run)
+SCRIPTS=(sekai-devices sekai-games sekai-care sekai-net sekai-projects sekai-projector sekai-sound sekai-swipe sekai-tabs-run)
 
 die() { echo "Error: $*" >&2; exit 1; }
 
@@ -32,7 +32,7 @@ T
 
 check() {
   local missing=0 tool
-  for tool in hyprctl qs python3 pw-play dbus-monitor notify-send flock lsblk udisksctl udevadm systemd-inhibit systemd-run systemctl journalctl ss git ip ping wl-copy; do
+  for tool in hyprctl qs python3 pw-play dbus-monitor notify-send flock lsblk udisksctl udevadm systemd-inhibit systemd-run systemctl journalctl ss git ip ping wl-copy pactl pw-metadata; do
     if command -v "$tool" >/dev/null; then echo "ok       $tool"; else echo "missing  $tool"; missing=1; fi
   done
   return "$missing"
@@ -92,6 +92,7 @@ do_uninstall() {
   fi
   rm -f "${CUSTOM:?}/sekai-extras.lua"
   if [ -x "$BIN/sekai-games" ]; then "$BIN/sekai-games" restore >/dev/null 2>&1 || true; fi     # the video wallpaper, if a game had it switched off
+  if [ -x "$BIN/sekai-projector" ]; then "$BIN/sekai-projector" restore >/dev/null 2>&1 || true; fi     # notifications and sound, if a projector is plugged in
   # projects still running, because nothing would be left to stop them with
   systemctl --user stop "sekai-run-*.service" >/dev/null 2>&1 || true
   for name in "${QML[@]}"; do rm -f "${QS:?}/${name:?}"; done
