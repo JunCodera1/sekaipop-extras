@@ -1,9 +1,9 @@
 """Check the projector rules with a made-up computer. No real screen, sound or setting is touched."""
-import importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, time
+import ctypes, ctypes.util, importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, time
 sys.dont_write_bytecode = True
 loader = importlib.machinery.SourceFileLoader("projector", sys.argv[1])
 pro = importlib.util.module_from_spec(importlib.util.spec_from_loader("projector", loader)); loader.exec_module(pro)
-box = tempfile.TemporaryDirectory(); pro.PREFS, pro.BEFORE = box.name + "/a/prefs.json", box.name + "/b/before.json"
+box = tempfile.TemporaryDirectory(); pro.PREFS, pro.BEFORE, pro.COLORS = box.name + "/a/prefs.json", box.name + "/b/before.json", box.name + "/.c/color"
 
 def out(name, kind, rank): return (rank, dict(id=name, kind=kind, name=name))
 SPK, JACK, BT = out("spk", "speaker", 1009), out("jack", "jack", 1009), out("bt", "bluetooth", 1010)
@@ -15,9 +15,10 @@ class World:
         for f in (pro.PREFS, pro.BEFORE):
             if os.path.exists(f): os.remove(f)
         self.sink, self.outs, self.notes, self.time = sink, list(outs), notes, 100
-        self.others, self.sent, self.deaf, self.answers, self.inner = [], [], False, True, True
+        self.edid = {}; self.others, self.sent, self.deaf, self.answers, self.inner = [], [], False, True, True
         pro.screens = lambda: None if self.deaf else (dict(id=1, name="eDP-1", enabled=self.inner, replicationSource=0), [dict(o) for o in self.others])
         pro.kscreen, pro.host, pro.screen_name = self.kscreen, lambda: "wayland-0", lambda o: "BeamerX"
+        pro.screen_key = lambda o: self.edid.get(o, o)
         pro.sound_outputs = lambda: [o for _, o in sorted(self.outs, key=lambda o: -o[0])]
         pro.chosen_sink, pro.choose_sink = lambda: self.sink, self.choose
         pro.notifying, pro.notify = lambda: self.notes if self.answers else None, self.set_notes
@@ -27,10 +28,14 @@ class World:
     def kscreen(self, *args):
         self.sent.append(args)
         for a in args:
-            _, name, verb = a.split(".")[:3]
+            _, name, verb, *more = a.split("."); value = ".".join(more)
             for o in self.others:
                 if o["name"] == name and not o.get("stuck"):
-                    if verb == "mirror": o["replicationSource"] = 1
+                    if verb == "rotation": o["rotation"] = dict(none=1, inverted=4, flipped=16, flipped180=64)[value]
+                    elif verb == "iccprofile": assert not value or os.path.exists(value); o["iccProfilePath"] = value
+                    elif verb == "colorProfileSource": o["source"] = value
+                    elif verb == "brightness": o["brightness"] = int(value) / 100
+                    elif verb == "mirror": o["replicationSource"] = 1
                     else: o["enabled"] = verb == "enable"
     def choose(self, name):
         if self.stuck or not self.sink and self.starting: return False
@@ -50,7 +55,7 @@ class World:
 w = World(); s = w.go()
 assert not s["on"] and w.as_before() and not w.sent and not w.again, "nothing plugged in, nothing done"
 w.plug(); s = w.go()
-assert s["on"] and s["screens"] == [dict(id="HDMI-A-1", name="BeamerX", shown=True)] and len(w.sent) == 1, w.sent
+assert s["on"] and s["screens"] == [dict(id="HDMI-A-1", name="BeamerX", shown=True, down=False, back=False, color=None, light=None)] and len(w.sent) == 1, w.sent
 assert w.awake and w.notes is False and w.sink == "ee" and not w.clean() and not w.again
 w.others = []; w.go(2); assert not w.notes and w.awake, "a cable that blinks changes nothing"
 w.plug(); w.go(); assert len(w.sent) == 2 and not w.notes, "a new screen after a blink is set up too"
@@ -68,6 +73,44 @@ assert not w.others[0]["enabled"] and not s["picture"] and not s["screens"][0]["
 s = w.set("picture", True); assert w.others[0]["enabled"] and s["screens"][0]["shown"]
 w.set("picture", False); w.others = []; w.go(); w.plug(enabled=False); s = w.go()
 assert s["picture"] and w.others[0]["enabled"], "the next time it shows again"
+
+# adjusting the picture of one projector
+w = World(); w.plug(rotation=1, iccProfilePath="", brightness=1.0); w.others.append(dict(id=3, name="DP-3", enabled=True, replicationSource=0, rotation=1)); w.go()
+def adjust(name, to, screen="HDMI-A-1"):
+    w.me.change(json.dumps(dict(set=name, to=to, screen=screen))); s = w.go(1)
+    return [s["screens"][0 if screen == "HDMI-A-1" else 1][k] for k in ("down", "back", "color", "light")]
+assert adjust("down", True) == [True, False, "", 100] and adjust("back", True) == [True, True, "", 100] and adjust("down", False) == [False, True, "", 100]
+assert adjust("color", "bright") == [False, True, "bright", 100] and w.others[0]["source"] == "ICC"
+assert adjust("light", 70)[3] == 70 and adjust("light", 5)[3] == 30 and adjust("light", 900)[3] == 100 and adjust("light", 60)[3] == 60
+assert adjust("color", "../x")[2] == "bright" and adjust("light", "9.disable")[3] == 60 and adjust("color", ["film"])[2] == "bright"
+assert adjust("color", "film")[2] == "film" and adjust("color", "")[2] == "" and w.others[0]["source"] == "sRGB"
+adjust("color", "film"); assert adjust("reset", True) == [False, False, "", 100]
+assert w.others[1]["rotation"] == 1, "the other screen is left alone"
+assert adjust("color", "film", "DP-3") == [False, False, None, None] and adjust("light", 50, "DP-3")[3] is None and adjust("down", True, "DP-3")[0]
+before = len(w.sent); adjust("down", True, "eDP-1"); adjust("down", True, "nothing"); assert len(w.sent) == before, "never the laptop's own screen"
+adjust("down", True); adjust("color", "film"); adjust("light", 70); w.others = []; w.go(); w.start()
+fresh = dict(rotation=1, iccProfilePath="", brightness=1.0); look = lambda: [w.state["screens"][0][k] for k in ("down", "back", "color", "light")]
+w.plug(**fresh); w.go(); assert look() == [True, False, "film", 70] and not w.again, "remembered for the next time"
+w.others = []; w.go(); w.edid = {"HDMI-A-1": "another"}; w.plug(**fresh); w.go(); assert look() == [False, False, "", 100], "another projector starts afresh"
+w.others = []; w.go(); w.edid = {"HDMI-A-1": "HDMI-A-1"}; w.plug(**fresh); w.go(); assert look()[0]; adjust("reset", True); w.others = []; w.go(); w.plug(rotation=16); w.go(); assert look()[1], "after a reset nothing is forced"
+assert pro.sane({"a": dict(down=1, back=False), "b": 3, "c": dict(down=True, back=False, color="x"), "d": dict(down=True, back=False, color="", light=5), "e": dict(down=True, back=False, color=None, light=None)}).keys() == {"e"} and pro.sane([]) == {}
+w = World(); w.plug(rotation=1, iccProfilePath="", brightness=1.0); w.go()
+w.others[0]["iccProfilePath"] = "/mine/bright-1.icc"; assert w.go(1)["screens"][0]["color"] == "own"
+
+# the colour files, read by the library KWin reads them with
+for name, shades in pro.SHADES.items():
+    data = open(pro.color_file(name), "rb").read(); assert int.from_bytes(data[:4], "big") == len(data) and data[36:40] == b"acsp"
+    if not ctypes.util.find_library("lcms2"): continue
+    lcms = ctypes.CDLL(ctypes.util.find_library("lcms2"))
+    for f in ("cmsOpenProfileFromMem", "cmsReadTag", "cmsReverseToneCurve"): getattr(lcms, f).restype = ctypes.c_void_p
+    lcms.cmsEvalToneCurveFloat.restype = ctypes.c_float; lcms.cmsGetPCS.restype = lcms.cmsGetDeviceClass.restype = ctypes.c_uint32
+    icc = ctypes.c_void_p(lcms.cmsOpenProfileFromMem(data, len(data))); assert icc
+    assert lcms.cmsGetPCS(icc).to_bytes(4, "big") == b"XYZ " and lcms.cmsGetDeviceClass(icc).to_bytes(4, "big") == b"mntr"
+    tag = lambda key: ctypes.c_void_p(lcms.cmsReadTag(icc, ctypes.c_uint32(int.from_bytes(key, "big"))))
+    assert all(tag(k) for k in (b"wtpt", b"chad", b"rXYZ", b"gXYZ", b"bXYZ"))
+    for key, shade in zip((b"rTRC", b"gTRC", b"bTRC"), shades):
+        back = ctypes.c_void_p(lcms.cmsReverseToneCurve(tag(key)))
+        for v in (0, 0.25, 0.5, 0.75, 1): assert abs(lcms.cmsEvalToneCurveFloat(back, ctypes.c_float(v ** 2.2)) - v ** shade) < 0.01, (name, key, v)
 
 # sound stays here unless asked, whichever output the system prefers
 for hdmi in (HDMI_HI, HDMI_LO):

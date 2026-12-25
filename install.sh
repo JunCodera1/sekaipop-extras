@@ -102,6 +102,8 @@ do_uninstall() {
     rmdir "${PLUGINS:?}/${id:?}" 2>/dev/null || true
     rm -f "${MENU:?}/${id:?}.desktop"
   done
+  rm -f "$HOME/.local/share/sekai-extras/color/"{bright,film}-*.icc       # made for the projector card
+  rmdir "$HOME/.local/share/sekai-extras/color" "$HOME/.local/share/sekai-extras" 2>/dev/null || true
   for name in "${SCRIPTS[@]}"; do rm -f "${BIN:?}/${name:?}"; done
   rmdir "${QS:?}/chibi" "${QS:?}" 2>/dev/null || true
   echo "Removed. Log out and back in to finish. Sounds are still in $SOUNDS, time played in ~/.local/state/sekai-extras."

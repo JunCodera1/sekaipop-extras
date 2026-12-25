@@ -79,6 +79,7 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 
 - Chỉ dùng được khi Hyprland chạy trong KWin và có `kscreen-doctor` (gói libkscreen). Chạy trực tiếp thì Hyprland tự lo màn hình, thẻ này không làm gì.
 - Màn hình được chiếu một lần lúc cắm dây. Sau đó bạn tự sắp xếp khác đi thì được giữ nguyên.
+- **Chỉnh hình** để lật ngược khi máy treo trần, đổi trái phải khi chiếu từ sau màn, chỉnh kiểu màu và độ sáng nếu KWin hỗ trợ cổng đó. "Phòng sáng" làm rõ vùng tối, "Xem phim" cho hình đậm và ấm hơn một chút. Được nhớ riêng cho từng máy chiếu và không đụng tới màn hình laptop.
 - Tiếng vẫn phát ở chỗ cũ cho tới khi bạn chọn máy chiếu. Lựa chọn này được nhớ cho lần sau, và lúc đó phím âm lượng chỉnh tiếng của máy chiếu.
 - Rút dây thì thông báo và âm thanh về như cũ. Trạng thái cũ được ghi lại trước, nên máy treo hay mất điện cũng không sao: lần đăng nhập sau sẽ được trả lại.
 - Những gì bạn tự đổi trong lúc đó thì không bị đụng tới.
@@ -196,12 +197,12 @@ sekai-sound mute close          # hoặc: unmute close
 - `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`, `sekai-projects.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, và một dòng trong `custom/keybinds.lua` để nạp nó
 - `~/.local/share/sekai-sounds/` (giữ lại khi gỡ)
-- `~/.config/sekai-extras/projector.json`, lựa chọn của bạn trong thẻ máy chiếu, và khi đang cắm thì có thêm `~/.local/state/sekai-extras/projector.json`
+- `~/.config/sekai-extras/projector.json`, lựa chọn của bạn trong thẻ máy chiếu, các file màu trong `~/.local/share/sekai-extras/color/`, và khi đang cắm thì có thêm `~/.local/state/sekai-extras/projector.json`
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, chỉ khi `swipe on`
 
 ## Đã thử trên
 
-Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập; **Kết nối lại** và **Dùng 5 GHz** mới thử với NetworkManager giả. Thẻ máy chiếu mới thử với màn hình ảo và loa giả.
+Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập; **Kết nối lại** và **Dùng 5 GHz** mới thử với NetworkManager giả. Thẻ máy chiếu mới thử với màn hình ảo và loa giả; màn hình ảo không có màu và độ sáng để chỉnh, nên hai phần này chưa được xem trên màn hình thật.
 
 Kiểm tra: `tests/run.sh`
 

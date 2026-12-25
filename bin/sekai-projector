@@ -5,15 +5,18 @@
   sekai-projector panel      open or close the panel
   sekai-projector status     print what is plugged in, change nothing
   sekai-projector restore    put notifications and sound back now
-While watching, lines on standard input change things: {"set": "picture", "to": false}. Names: picture, awake, quiet, sound.
+While watching, lines on standard input change things: {"set": "picture", "to": false}. Names: picture, awake, quiet, sound,
+and with "screen" for one projector: down (upside down), back (left and right swapped), color ("", "bright" or "film"),
+light (30 to 100) and reset. They are remembered for each projector.
 What it changes is written down first (~/.local/state/sekai-extras/projector.json), so a crash or a power cut loses nothing.
 Sound never moves to the projector unless you ask for it."""
-import fcntl, glob, json, os, select, subprocess, sys, time
+import fcntl, glob, hashlib, json, os, select, struct, subprocess, sys, time, zlib
 PLAIN = dict(os.environ, LC_ALL="C")      # the same words in every language
 HOME = os.path.expanduser("~")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
 PREFS = HOME + "/.config/sekai-extras/projector.json"
 BEFORE = HOME + "/.local/state/sekai-extras/projector.json"
+COLORS = HOME + "/.local/share/sekai-extras/color"
 KEY = "default.configured.audio.sink"
 SETTLE, GONE, BLANK = 8, 3, 8          # seconds: screens and sound outputs turn up late, and a cable can blink
 # BLANK: looks before "no default sound output" is believed, since a sound server that has just started says that too
@@ -63,6 +66,7 @@ def screens():
     """(the built-in screen, the others), or None when KWin does not answer."""
     try: found = [o for o in json.loads(kscreen("-j") or "")["outputs"] if o["connected"]]
     except (ValueError, KeyError, TypeError): return None
+    for o in found: o.setdefault("enabled", True)
     inner = next((o for o in found if is_inner(o["name"])), None)
     return inner, [o for o in found if not is_inner(o["name"])]
 
@@ -73,13 +77,82 @@ def edid_name(data):
             return "".join(c for c in data[at + 5:at + 18].decode("ascii", "replace").split("\n")[0] if c.isprintable()).strip()
     return ""
 
-def screen_name(output):
+def edid(output):
     for path in glob.glob("/sys/class/drm/card*-%s/edid" % glob.escape(output)):
         try:
-            with open(path, "rb") as f: name = edid_name(f.read())
+            with open(path, "rb") as f: data = f.read()
         except OSError: continue
-        if name: return name
-    return ""
+        if data: return data
+    return b""
+def screen_name(output): return edid_name(edid(output))
+def screen_key(output):
+    """The same for one projector whichever socket it is in."""
+    data = edid(output)
+    return hashlib.sha256(data).hexdigest()[:16] if data else output
+
+# ---- the picture of one projector
+TURNS = {(False, False): (1, "none"), (True, False): (4, "inverted"), (False, True): (16, "flipped"), (True, True): (64, "flipped180")}
+# How much darker (above 1) or brighter (below 1) the shades between black and white get, for red, green and blue.
+SHADES = dict(bright=(0.75, 0.75, 0.75), film=(1.04, 1.08, 1.2))
+
+def color_profile(name, shades):
+    """An ICC profile for KWin: an sRGB screen whose tone curves are off by just that much, which KWin then makes up for."""
+    fixed = lambda *v: struct.pack(">%di" % len(v), *(round(x * 65536) for x in v))
+    text = lambda t: b"mluc\0\0\0\0" + struct.pack(">II4sII", 1, 12, b"enUS", len(t) * 2, 28) + t.encode("utf-16-be")
+    white = (0.9642, 1, 0.8249)
+    tags = [(b"desc", text("SekaiPop extras: " + name)), (b"cprt", text("No copyright, use freely")), (b"wtpt", b"XYZ \0\0\0\0" + fixed(*white)),
+            (b"chad", b"sf32\0\0\0\0" + fixed(1.04788, 0.02292, -0.05022, 0.02959, 0.99048, -0.01707, -0.00925, 0.01508, 0.75168))]
+    for key, point in ((b"r", (0.43607, 0.22249, 0.01392)), (b"g", (0.38515, 0.71687, 0.09708)), (b"b", (0.14307, 0.06061, 0.71410))):
+        tags.append((key + b"XYZ", b"XYZ \0\0\0\0" + fixed(*point)))
+    for key, shade in zip((b"rTRC", b"gTRC", b"bTRC"), shades):
+        tags.append((key, b"curv\0\0\0\0" + struct.pack(">IH", 1, round(2.2 / shade * 256))))
+    start = 132 + 12 * len(tags); table = struct.pack(">I", len(tags)); body = b""
+    for key, data in tags:
+        table += key + struct.pack(">II", start + len(body), len(data)); body += data + b"\0" * (-len(data) % 4)
+    head = struct.pack(">I4sI4s4s4s6H4s", start + len(body), b"", 0x04300000, b"mntr", b"RGB ", b"XYZ ", 2026, 1, 1, 0, 0, 0, b"acsp")
+    return (head.ljust(68, b"\0") + fixed(*white)).ljust(128, b"\0") + table + body
+
+def color_file(name):
+    data = color_profile(name, SHADES[name]); path = "%s/%s-%08x.icc" % (COLORS, name, zlib.crc32(data))      # KWin reads a file only once
+    if not os.path.exists(path):
+        os.makedirs(COLORS, exist_ok=True)
+        with open(path + ".new", "wb") as f: f.write(data)
+        os.replace(path + ".new", path)
+    return path
+
+def tuning(o):
+    """How the picture is set now. None: this projector or driver cannot do it."""
+    down, back = next((k for k, v in TURNS.items() if v[0] == o.get("rotation")), (False, False))
+    color = o.get("iccProfilePath")
+    if color: color = os.path.basename(color).split("-")[0] if os.path.dirname(color) == COLORS else "own"
+    light = o.get("brightness")
+    return dict(down=down, back=back, color=color, light=None if light is None else round(light * 100))
+
+def wish(o, name, to):
+    """The settings after one change, or None if that change makes no sense."""
+    want = tuning(o)
+    if name in ("down", "back"): want[name] = bool(to)
+    elif name == "color" and want["color"] is not None and type(to) is str and (to in SHADES or to == ""): want["color"] = to
+    elif name == "light" and want["light"] is not None and type(to) is int: want["light"] = min(100, max(30, to))
+    elif name == "reset": want.update(down=False, back=False, color="", light=100)
+    else: return None
+    return want
+
+def dress(o, want):
+    """What to tell kscreen-doctor so that a projector gets these settings. Nothing if it has them, or cannot."""
+    now = tuning(o); out = "output.%s." % o["name"]; args = []
+    if (now["down"], now["back"]) != (want["down"], want["back"]): args.append(out + "rotation." + TURNS[want["down"], want["back"]][1])
+    if now["color"] is not None and want["color"] != now["color"]:
+        if want["color"] in SHADES: args += [out + "iccprofile." + color_file(want["color"]), out + "colorProfileSource.ICC"]
+        elif want["color"] == "": args += [out + "iccprofile.", out + "colorProfileSource.sRGB"]
+    if now["light"] is not None and want["light"] not in (None, now["light"]): args.append(out + "brightness.%d" % want["light"])
+    return args
+
+def sane(pictures):
+    """Only the remembered settings that can be used."""
+    ok = lambda p: isinstance(p, dict) and type(p.get("down")) is type(p.get("back")) is bool and p.get("color") in (None, "", "own", *SHADES) \
+        and (p.get("light") is None or type(p["light"]) is int and 30 <= p["light"] <= 100)
+    return {k: p for k, p in pictures.items() if ok(p)} if isinstance(pictures, dict) else {}
 
 # ---- sound
 def outputs(sinks):
@@ -136,7 +209,7 @@ def notify(on): return shell("set", "notify.on", "true" if on else "false") is n
 class Projector:
     def __init__(self):
         kept = load(PREFS) or {}
-        self.prefs = dict(awake=kept.get("awake") is not False, quiet=kept.get("quiet") is not False, sound="screen" if kept.get("sound") == "screen" else "here")
+        self.prefs = dict(awake=kept.get("awake") is not False, quiet=kept.get("quiet") is not False, sound="screen" if kept.get("sound") == "screen" else "here", pictures=sane(kept.get("pictures")))
         self.before = load(BEFORE)      # as things were, while something is plugged in
         self.on = False
         self.gone = None                # when the last screen went away
@@ -175,7 +248,7 @@ class Projector:
         outs = sound_outputs() or [] if others else []
         now = chosen_sink() if others else ""
         return dict(lang=language(), host=True, on=self.on, picture=self.picture, awake=self.prefs["awake"], quiet=self.prefs["quiet"],
-                    screens=[dict(id=o["name"], name=screen_name(o["name"]), shown=bool(inner and o["enabled"] and o["replicationSource"] == inner["id"])) for o in others],
+                    screens=[dict(id=o["name"], name=screen_name(o["name"]), shown=bool(inner and o["enabled"] and o["replicationSource"] == inner["id"]), **tuning(o)) for o in others],
                     sounds=outs, sound=now if now in [o["id"] for o in outs] else outs[0]["id"] if outs else "")
 
     def default(self):
@@ -194,6 +267,8 @@ class Projector:
                 if o["enabled"]: args.append("output.%s.disable" % o["name"])
             elif not o["enabled"] or o["replicationSource"] != inner["id"]:
                 args += ["output.%s.enable" % o["name"], "output.%s.mirror.%s" % (o["name"], inner["name"])]
+            kept = self.prefs["pictures"].get(screen_key(o["name"]))
+            if self.picture and kept: args += dress(o, kept)            # KWin forgets a turned picture when it copies a screen
         if not args: self.placed = True; return False
         self.tries += 1
         kscreen(*args)
@@ -273,6 +348,14 @@ class Projector:
                 now = chosen_sink()          # picking here takes over from a choice made elsewhere
                 if now and self.before["sink"] is not None and now != (self.before["pinned"] or self.before["sink"]):
                     self.before["pinned"] = now; self.write()
+        elif name in ("down", "back", "color", "light", "reset"):
+            one = next((o for o in (screens() or (None, []))[1] if o["name"] == order.get("screen") and o["enabled"]), None)
+            want = wish(one, name, to) if one else None
+            if not want: return
+            args = dress(one, want)
+            if args: kscreen(*args)
+            self.prefs["pictures"].pop(screen_key(one["name"]), None)
+            if name != "reset": self.prefs["pictures"][screen_key(one["name"])] = want
         else: return
         if name != "picture": save(PREFS, self.prefs)
 

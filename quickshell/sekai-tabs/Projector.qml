@@ -17,6 +17,7 @@ Scope {
     property bool news: false        // just plugged in or out: shown for a while
     property bool hovered: false
     readonly property bool on: now?.on ?? false
+    property bool tuning: false      // the picture settings are open
     property bool settled: false     // sound outputs turn up a few seconds after the picture
     readonly property bool visible: now !== null && (panel || news)
     readonly property bool vi: now?.lang === "vi"
@@ -29,17 +30,21 @@ Scope {
         off: ["Unplugged. Sound and notifications are back as they were.", "Đã rút. Âm thanh và thông báo đã về như cũ."],
         picture: ["Show my screen", "Chiếu màn hình"], awake: ["Do not sleep or lock", "Không tự ngủ, không tự khóa"], quiet: ["Hide notifications", "Ẩn thông báo"],
         sound: ["Sound from", "Phát tiếng ở"], screen: ["Projector", "Máy chiếu"], speaker: ["Laptop", "Laptop"], jack: ["Audio jack", "Loa, tai nghe cắm dây"],
+        tune: ["Adjust the picture", "Chỉnh hình"], down: ["Upside down (hung from the ceiling)", "Lật ngược (máy treo trần)"], back: ["Swap left and right (seen from behind)", "Đổi trái phải (chiếu từ sau màn)"],
+        colors: ["Colours", "Kiểu màu"], normal: ["Normal", "Thường"], bright: ["Bright room", "Phòng sáng"], film: ["Film", "Xem phim"],
+        light: ["Brightness", "Độ sáng"], reset: ["Back to normal", "Về như ban đầu"], kept: ["Remembered for this projector", "Được nhớ riêng cho máy chiếu này"],
         silent: ["The projector offers no sound", "Máy chiếu này không nhận tiếng"]
     })
     function t(key) { return words[key][vi ? 1 : 0] }
     function play(name) { Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/sekai-sound", "play", name]) }
     function linger(ms) { news = true; hide.interval = ms; hide.restart() }
-    function dismiss() { panel = false; news = false; hide.stop() }
+    function dismiss() { panel = false; tuning = false; news = false; hide.stop() }
     function toggle() { if (visible) dismiss(); else panel = true }
-    function set(name, to) { helperRun.write(JSON.stringify({ set: name, to: to }) + "\n"); if (news) hide.restart() }
+    function set(name, to, screen) { helperRun.write(JSON.stringify({ set: name, to: to, screen: screen }) + "\n"); if (news) hide.restart() }
 
     function update(state) {
         const before = now; now = state
+        if (!state.on) tuning = false
         if (before === null || before.on === state.on) return        // what was plugged in at login is not news
         play(state.on ? "device" : "device-off"); linger(state.on ? 14000 : 5000)
     }
@@ -78,6 +83,22 @@ Scope {
             }
         }
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: line.clicked() }
+    }
+
+    component Pill: Rectangle {
+        id: pill
+        property string label
+        property bool chosen: false
+        property real most: 340
+        signal clicked()
+        width: Math.min(most, name.implicitWidth + 30); height: 32; radius: 16; opacity: enabled ? 1 : 0.4
+        color: chosen ? root.teal : area.containsMouse ? "#E4E6F5" : "white"; border { width: 2; color: root.navy }
+        Text {
+            id: name
+            anchors.centerIn: parent; width: Math.min(implicitWidth, pill.most - 30); elide: Text.ElideRight; textFormat: Text.PlainText
+            text: (pill.chosen ? "✓ " : "") + pill.label; color: root.navy; font { pixelSize: 13; bold: true }
+        }
+        MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pill.clicked() }
     }
 
     LazyLoader {
@@ -134,6 +155,42 @@ Scope {
                                 width: parent.width; elide: Text.ElideRight; color: bad ? "#C2255C" : root.navy; font.pixelSize: 13
                                 text: root.t(modelData.shown ? "shown" : root.now.picture ? "notyet" : "hidden")
                             }
+                            Item { visible: modelData.shown; width: 1; height: 5 }
+                            Pill {
+                                visible: modelData.shown; chosen: root.tuning; label: root.t("tune")
+                                onClicked: { root.tuning = !root.tuning; if (root.tuning) root.panel = true }       // stays open while you try things
+                            }
+                            Column {
+                                id: tuner
+                                readonly property var o: parent.modelData
+                                visible: root.tuning && o.shown
+                                width: parent.width; topPadding: 6; spacing: 4
+                                Switch { label: root.t("down"); checked: tuner.o.down; onClicked: root.set("down", !checked, tuner.o.id) }
+                                Switch { label: root.t("back"); checked: tuner.o.back; onClicked: root.set("back", !checked, tuner.o.id) }
+                                Text { visible: tuner.o.color !== null; text: root.t("colors"); color: root.navy; font { pixelSize: 14; bold: true } }
+                                Row {
+                                    visible: tuner.o.color !== null; spacing: 8
+                                    Repeater {
+                                        model: [["", "normal"], ["bright", "bright"], ["film", "film"]]
+                                        Pill { required property var modelData; label: root.t(modelData[1]); chosen: tuner.o.color === modelData[0]; onClicked: root.set("color", modelData[0], tuner.o.id) }
+                                    }
+                                }
+                                Item {
+                                    visible: tuner.o.light !== null; width: parent.width; height: 38
+                                    Text { anchors.verticalCenter: parent.verticalCenter; text: root.t("light"); color: root.navy; font { pixelSize: 14; bold: true } }
+                                    Row {
+                                        anchors { right: parent.right; verticalCenter: parent.verticalCenter } spacing: 8
+                                        Pill { label: "−"; enabled: tuner.o.light > 30; onClicked: root.set("light", tuner.o.light - 10, tuner.o.id) }
+                                        Text { width: 44; height: 32; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: tuner.o.light + "%"; color: root.navy; font { pixelSize: 14; bold: true } }
+                                        Pill { label: "+"; enabled: tuner.o.light < 100; onClicked: root.set("light", tuner.o.light + 10, tuner.o.id) }
+                                    }
+                                }
+                                Pill {
+                                    visible: tuner.o.down || tuner.o.back || !!tuner.o.color || (tuner.o.light ?? 100) < 100
+                                    label: root.t("reset"); onClicked: root.set("reset", true, tuner.o.id)
+                                }
+                                Text { text: root.t("kept"); color: root.navy; opacity: 0.8; font.pixelSize: 12 }
+                            }
                         }
                     }
                     Column {
@@ -149,19 +206,11 @@ Scope {
                         visible: root.on; width: parent.width; spacing: 8
                         Repeater {
                             model: root.on ? root.now.sounds : []
-                            Rectangle {
-                                id: pill
+                            Pill {
                                 required property var modelData
-                                readonly property bool chosen: modelData.id === root.now?.sound
-                                width: Math.min(body.width, name.implicitWidth + 30); height: 32; radius: 16
-                                color: chosen ? root.teal : area.containsMouse ? "#E4E6F5" : "white"; border { width: 2; color: root.navy }
-                                Text {
-                                    id: name
-                                    anchors.centerIn: parent; width: Math.min(implicitWidth, body.width - 30); elide: Text.ElideRight; textFormat: Text.PlainText
-                                    text: (pill.chosen ? "✓ " : "") + (root.words[pill.modelData.kind] ? root.t(pill.modelData.kind) : pill.modelData.name)
-                                    color: root.navy; font { pixelSize: 13; bold: true }
-                                }
-                                MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.set("sound", pill.modelData.id) }
+                                chosen: modelData.id === root.now?.sound; most: body.width
+                                label: root.words[modelData.kind] ? root.t(modelData.kind) : modelData.name
+                                onClicked: root.set("sound", modelData.id)
                             }
                         }
                     }

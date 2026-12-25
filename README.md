@@ -79,6 +79,7 @@ This adds a udev rule that lets the person signed in at the computer read the to
 
 - Only when Hyprland runs inside KWin, and with `kscreen-doctor` (package libkscreen). On its own, Hyprland handles screens itself and the card does nothing.
 - Your screen is copied once, when the cable goes in. If you arrange the screens differently afterwards, that stays.
+- **Adjust the picture** turns it upside down for a projector on the ceiling, swaps left and right for one behind the screen, and sets colours and brightness if KWin offers them for that connection. "Bright room" lifts the darker shades, "Film" makes the picture a little deeper and warmer. It is remembered for each projector and never touches the laptop screen.
 - Sound stays where it was until you pick the projector. That choice is remembered for the next time, and the volume keys then control the projector.
 - Unplugging puts notifications and sound back. What they were is written down first, so a crash or a power cut does not leave them changed: it is put right at the next login.
 - Anything you change yourself in between is left alone.
@@ -196,12 +197,12 @@ sekai-sound mute close          # or: unmute close
 - `~/.local/share/applications/sekai-devices.desktop`, `sekai-games.desktop`, `sekai-care.desktop`, `sekai-projects.desktop`
 - `~/.config/hypr/custom/sekai-extras.lua`, and one line in `custom/keybinds.lua` that loads it
 - `~/.local/share/sekai-sounds/` (kept when you uninstall)
-- `~/.config/sekai-extras/projector.json`, your choices in the projector card, and while one is plugged in `~/.local/state/sekai-extras/projector.json`
+- `~/.config/sekai-extras/projector.json`, your choices in the projector card, its colour files in `~/.local/share/sekai-extras/color/`, and while one is plugged in `~/.local/state/sekai-extras/projector.json`
 - `/etc/udev/rules.d/70-sekai-touchpad.rules`, only with `swipe on`
 
 ## Tested on
 
-One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far, and **Reconnect** and **Use 5 GHz** only with a stand-in for NetworkManager. The projector card has only been tested with virtual screens and made-up sound outputs.
+One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far, and **Reconnect** and **Use 5 GHz** only with a stand-in for NetworkManager. The projector card has only been tested with virtual screens and made-up sound outputs; those cannot show colours or brightness, so these two have not been seen on a real screen.
 
 Tests: `tests/run.sh`
 
