@@ -22,7 +22,7 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 
 - **Window list**: Alt+Tab shows every window with a preview, across workspaces. A quick tap switches straight to the last window. Resting the pointer in the top-left corner opens it too.
 - **Device panel**: plugging in a USB drive, memory card or Android phone shows a small card. Open a drive, remove it safely, browse a phone's files or mirror its screen.
-- **Game hub**: your games as cards. Play, close, see download progress and time played.
+- **Game hub**: your games as cards. Play, close, see download progress and time played. Game mode frees memory while you play.
 - **Care**: which programs fill the memory, with a button to close them, and one button to clean up.
 - **Miyu**, a chibi friend: sleeps when you leave, dances to your music, sweats when the laptop is hot.
 - **Sound effects** for login, windows, workspaces, notifications, screenshots, devices and the charger. They stay silent while a game or full-screen window is in front.
@@ -81,6 +81,10 @@ Ctrl+Super+G shows your games as cards; the gamepad in the top bar shows the sam
 - Counts the time played from now on (`~/.local/state/sekai-extras/playtime.json`).
 - Keeps the computer from going to sleep by itself while a game runs or downloads. Closing the lid still puts it to sleep.
 - Close asks twice, then ends the game. Unsaved progress is lost.
+- **Game mode**, with a button in the hub, helps the game in front:
+  - SekaiPop's video wallpaper is switched off while a game runs and returns 15 seconds after the last one ends. Even paused it holds a few hundred MB of video memory. After a crash or a power cut it returns at the next login.
+  - If another game is still open when you start one, a small card asks whether to close it.
+  - If the game begins to stutter because memory is short, or the graphics card's memory stays almost full (NVIDIA only), the card names the program that holds the most. It closes nothing by itself, never takes the keyboard, and stays quiet when there is nothing to close.
 
 Your own picture: `~/.config/sekai-extras/covers/ID.png` (or jpg, webp). Your own games: `~/.config/sekai-extras/games.json`:
 

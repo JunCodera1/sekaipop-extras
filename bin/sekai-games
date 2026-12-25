@@ -6,6 +6,8 @@
   sekai-games play ID      start a game, or show its window if it is already open
   sekai-games stop ID      close a game that is running
   sekai-games panel        open or close the hub
+  sekai-games mode on|off  while a game runs: stop the video wallpaper, and warn when memory runs short
+  sekai-games restore      bring the video wallpaper back now
 
 Finds Steam games, An Anime Game Launcher, Sleepy Launcher and rok-linux by itself. Add others, or
 change these, in ~/.config/sekai-extras/games.json (see README). Covers: ~/.config/sekai-extras/covers/ID.png
@@ -21,6 +23,7 @@ OUT = os.path.join(RUN, "sekai-games.json")
 TIMES = os.path.join(STATE, "playtime.json")
 STEAM = os.environ.get("SEKAI_STEAM") or DATA + "/Steam"
 FSTAB = os.environ.get("SEKAI_FSTAB") or "/etc/fstab"
+WALL = os.path.join(STATE, "wallpaper-off")         # there while the video wallpaper is off because of a game
 TICK = 3            # seconds between looks at the running programs
 COUNT_EVERY = 10    # seconds between counts of downloaded files, while a launcher is open
 LOOK_EVERY = 15     # seconds between questions about the window in front, while a game runs
@@ -234,6 +237,108 @@ def count_files(folder):
     return have, full
 
 
+# ---- game mode -------------------------------------------------------------------------------------
+
+def mode():
+    return read(CONFIG + "/gamemode").strip() != "off"
+
+
+def shell(*args):
+    """Ask SekaiPop; "" if it does not answer."""
+    try:
+        return subprocess.run(["qs", "-c", "sekaipop", "ipc", "call", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=4).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def video(on=None):
+    """SekaiPop's switch "play video wallpapers": True, False, or None when it cannot be asked."""
+    if on is not None:
+        shell("options", "set", "wallpaper.video", "true" if on else "false")
+    return {"wallpaper.video = true": True, "wallpaper.video = false": False}.get(shell("options", "get", "wallpaper.video"))
+
+
+class Wallpaper:
+    """A video wallpaper keeps hundreds of MB of video memory even while paused, so it is off while a game runs.
+
+    SekaiPop remembers the switch, so WALL remembers that it was me: after a crash or a power cut the next start brings it back.
+    """
+    BACK = 15       # seconds without a game before it returns: some games start twice
+
+    def __init__(self):
+        self.done = os.path.exists(WALL)
+        self.last = self.next = -1e9
+
+    def look(self, playing, now, hurry=False):
+        if playing:
+            self.last = now
+            if self.done or now < self.next:
+                return
+            self.next = now + 10
+            state = video()
+            if state:                               # off already is the user's own choice, and stays
+                save(WALL, True); state = video(False)
+                if state is not False:
+                    return
+            self.done = state is not None
+        elif (self.done or os.path.exists(WALL)) and now >= self.next and (hurry or now - self.last >= self.BACK):
+            self.next = now + 10
+            self.done = not restore()
+
+
+def restore():
+    if os.path.exists(WALL):
+        if video(True) is not True:
+            return False
+        os.unlink(WALL)
+    return True
+
+
+class Strain:
+    """Is the game about to stutter? "memory", "video" (memory of the graphics card), or "".
+
+    How much is free says little. What a player feels is programs standing still while memory is moved to the drive.
+    """
+    SPAN = 30       # seconds looked back
+    STALL = 1.0     # seconds of standing still in that time
+    HOLD = 60       # seconds a warning stays
+
+    def __init__(self):
+        self.stalls = collections.deque(); self.cards = collections.deque(maxlen=3)
+        self.asked = self.until = -1e9; self.word = ""
+
+    def look(self, playing, now):
+        if not playing:
+            self.__init__()
+            return ""
+        m = re.search(r"^some .*total=(\d+)", read("/proc/pressure/memory"), re.M)
+        self.stalls.append((now, int(m[1]) / 1e6 if m else 0))
+        while now - self.stalls[0][0] > self.SPAN:
+            self.stalls.popleft()
+        if now - self.asked >= 15:
+            self.asked = now; self.cards.append(card_share())
+        info = dict(re.findall(r"^(\w+):\s+(\d+)", read("/proc/meminfo"), re.M))
+        short = int(info.get("MemAvailable", 1)) < int(info.get("MemTotal", 1)) * 0.08
+        if short or self.stalls[-1][1] - self.stalls[0][1] >= self.STALL:
+            self.word = "memory"; self.until = now + self.HOLD
+        elif now >= self.until:
+            full = len(self.cards) == 3 and min(self.cards) >= 0.9
+            self.word = "video" if full else ""
+            if full:
+                self.until = now + self.HOLD
+        return self.word
+
+
+def card_share():
+    """How full the memory of the NVIDIA card is, 0 to 1. Asked only while a game runs, so it never wakes a sleeping card."""
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5).stdout
+        used, total = out.splitlines()[0].split(",")
+        return int(used) / int(total)
+    except (OSError, ValueError, IndexError, ZeroDivisionError, subprocess.SubprocessError):
+        return 0
+
+
 # ---- the watcher -----------------------------------------------------------------------------------
 
 class Watcher:
@@ -247,6 +352,7 @@ class Watcher:
         self.awake = None
         self.front = (0, set()) # when I last asked, and the program in front then
         self.seen = {}          # id -> when a running game was last in front
+        self.wall = Wallpaper(); self.strain = Strain()
 
     def files(self, g, now, busy):
         old = self.counted.get(g["id"])
@@ -365,7 +471,9 @@ class Watcher:
             elif quiet > 20:                        # a minute of nothing, not one slow moment
                 self.keep_awake("")
             self.news(items)
-            state = {"lang": lang(), "awake": self.awake is not None, "games": items}
+            on = mode(); playing = on and any(i["state"] == "playing" for i in items); now = time.monotonic()
+            self.wall.look(playing, now, hurry=not on)
+            state = {"lang": lang(), "awake": self.awake is not None, "mode": on, "still": os.path.exists(WALL), "tight": self.strain.look(playing, now), "games": items}
             if state != last:
                 save(OUT, state); last = state
             if self.times and time.monotonic() - self.saved > 60 and active or quiet == 1:
@@ -473,6 +581,13 @@ def main(args):
         return 0
     if verb == "panel":
         return subprocess.run(["qs", "-c", "sekai-tabs", "ipc", "call", "games", "toggle"]).returncode
+    if verb == "mode" and args[1:] in (["on"], ["off"]):
+        os.makedirs(CONFIG, exist_ok=True)
+        with open(CONFIG + "/gamemode", "w") as f:
+            f.write(args[1] + "\n")
+        return say(True, args[1])
+    if verb == "restore":
+        return say(restore())
     if verb in ("play", "stop") and len(args) == 2:
         g = games().get(args[1])
         return say(False, "unknown") if not g else (play if verb == "play" else stop)(g)

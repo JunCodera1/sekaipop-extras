@@ -9,6 +9,9 @@ Scope {
     readonly property string helper: Quickshell.env("SEKAI_GAMES") || Quickshell.env("HOME") + "/.local/bin/sekai-games"
     property bool vi: false
     property bool awake: false
+    property bool mode: true         // game mode may act while a game runs
+    property bool still: false       // the video wallpaper is off because of a game
+    property string tight: ""        // the running game is short of "memory" or "video" memory
     property bool watched: true      // the daemon is there
     property var items: []
     property var notes: ({})         // game id -> { text, bad }
@@ -24,7 +27,7 @@ Scope {
         play: ["Play", "Chơi"], show: ["Show", "Hiện game"], stop: ["Close", "Đóng"], sure: ["Really close?", "Đóng thật?"], launcher: ["Open launcher", "Mở launcher"], resume: ["Continue", "Tải tiếp"],
         ready: ["Ready to play", "Sẵn sàng"], playing: ["Playing now", "Đang chơi"], absent: ["Not installed", "Chưa cài"], drive: ["Drive not connected: %1", "Chưa kết nối ổ %1"],
         partial: ["%1 of %2 downloaded", "Đã tải %1 / %2"], unfinished: ["Needs an update", "Cần cập nhật"], downloading: ["%1 of %2", "%1 / %2"], speed: ["%1/s", "%1/giây"], left: ["%1 left", "còn %1"],
-        played: ["%1 played", "Đã chơi %1"], hm: ["%1 h %2 min", "%1 giờ %2 phút"], m: ["%1 min", "%1 phút"], awake: ["Staying awake", "Đang giữ máy thức"],
+        played: ["%1 played", "Đã chơi %1"], hm: ["%1 h %2 min", "%1 giờ %2 phút"], m: ["%1 min", "%1 phút"], awake: ["Staying awake", "Đang giữ máy thức"], modeon: ["Game mode: on", "Chế độ game: bật"], modeoff: ["Game mode: off", "Chế độ game: tắt"], still: ["wallpaper resting", "hình nền đang nghỉ"],
         starting: ["Starting…", "Đang mở…"], closing: ["Closing…", "Đang đóng…"], nostart: ["It did not start", "Không mở được game"], failed: ["That did not work", "Không làm được"],
         notrunning: ["It is not running", "Game không chạy"], hint: ["Arrows to choose, Enter to play, Esc to close", "Phím mũi tên để chọn, Enter để chơi, Esc để đóng"]
     })
@@ -55,6 +58,7 @@ Scope {
         sure = ""; busy = g.id; note(g.id, t(verb === "stop" ? "closing" : "starting"), false)
         action.verb = verb; action.game = g.id; action.command = [helper, verb, g.id]; action.running = true
     }
+    function setMode(on) { mode = on; switcher.command = [helper, "mode", on ? "on" : "off"]; switcher.running = true }
     function reset() { notes = ({}); sure = "" }
 
     Timer { id: unsure; interval: 4000; onTriggered: root.sure = "" }
@@ -66,13 +70,14 @@ Scope {
         onLoaded: {
             try {
                 const s = JSON.parse(text())
-                root.vi = s.lang === "vi"; root.awake = s.awake; root.items = s.games; root.watched = true
+                root.vi = s.lang === "vi"; root.awake = s.awake; root.mode = s.mode ?? true; root.still = s.still ?? false; root.items = s.games; root.tight = s.tight ?? ""; root.watched = true
             } catch (e) { console.warn("sekai-games:", e) }
         }
-        onLoadFailed: { root.items = []; root.watched = false }
+        onLoadFailed: { root.items = []; root.tight = ""; root.watched = false }
     }
     // before the watcher has started there is no file to watch
     Timer { interval: 5000; repeat: true; running: root.items.length === 0; onTriggered: file.reload() }
+    Process { id: switcher }
     Process {
         id: action
         property string verb; property string game

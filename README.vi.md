@@ -22,7 +22,7 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 
 - **Danh sách cửa sổ**: Alt+Tab hiện mọi cửa sổ kèm hình xem trước, ở tất cả workspace. Bấm nhanh thì chuyển thẳng về cửa sổ trước đó. Để chuột ở góc trên bên trái cũng mở được.
 - **Bảng thiết bị**: cắm USB, thẻ nhớ hoặc điện thoại Android thì hiện một thẻ nhỏ. Mở ổ, tháo an toàn, xem file hoặc chiếu màn hình điện thoại.
-- **Game Hub**: các game thành thẻ. Mở, đóng, xem tiến độ tải và giờ chơi.
+- **Game Hub**: các game thành thẻ. Mở, đóng, xem tiến độ tải và giờ chơi. Chế độ game dọn bộ nhớ trong lúc bạn chơi.
 - **Chăm máy**: app nào đang ngốn RAM, kèm nút tắt, và một nút để dọn dẹp.
 - **Miyu**, bạn chibi: ngủ khi bạn rời máy, nhảy theo nhạc, đổ mồ hôi khi máy nóng.
 - **Âm thanh** khi đăng nhập, mở/đóng cửa sổ, đổi workspace, có thông báo, chụp màn hình, cắm/rút thiết bị và sạc. Tự im khi đang chơi game hoặc xem toàn màn hình.
@@ -81,6 +81,10 @@ Ctrl+Super+G hiện các game thành thẻ; nút tay cầm trên thanh trên cù
 - Đếm giờ chơi kể từ lúc cài (`~/.local/state/sekai-extras/playtime.json`).
 - Không cho máy tự ngủ khi đang chơi hoặc đang tải. Gập máy thì máy vẫn ngủ.
 - Nút Close hỏi lại một lần rồi mới đóng game. Phần chưa lưu sẽ mất.
+- **Chế độ game**, có nút bật tắt trong bảng, dọn chỗ cho game đang chơi:
+  - Hình nền động của SekaiPop tắt khi có game chạy và trở lại 15 giây sau khi game cuối cùng đóng. Dù đang tạm dừng, nó vẫn giữ vài trăm MB bộ nhớ card. Máy treo hay mất điện giữa chừng thì lần đăng nhập sau nó tự trở lại.
+  - Mở game mới mà game cũ còn chạy thì một thẻ nhỏ ở góc hỏi có đóng game cũ không.
+  - Khi game bắt đầu khựng vì thiếu RAM, hoặc bộ nhớ card gần đầy kéo dài (chỉ NVIDIA), thẻ nói app nào đang giữ nhiều nhất. Thẻ không tự đóng gì, không chiếm bàn phím, và im lặng khi không có gì để đóng.
 
 Ảnh bìa riêng: `~/.config/sekai-extras/covers/ID.png` (hoặc jpg, webp). Thêm game: `~/.config/sekai-extras/games.json`:
 

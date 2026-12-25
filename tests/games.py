@@ -17,7 +17,8 @@ try:
     for app, name, flags in (("10", "Good\u2122 Game", 4), ("11", "Half Game", 1026), ("12", "Proton 10.0", 4)):
         write(f"{data}/Steam/steamapps/appmanifest_{app}.acf", manifest % (app, name, flags))
     shutil.copy(shutil.which("bash"), home + "/bin/Own.exe")        # not sleep: some systems have one program for all such tools, which goes by its name
-    write(home + "/.config/sekai-extras/games.json", json.dumps([{"id": "own", "name": "Own", "run": home + "/bin/Own.exe -c 'sleep 20; :'", "exe": "Own.exe"}, {"id": "Bad Id", "run": "x"}, {"id": "broken", "run": "/no/such/program"}]))
+    write(home + "/.config/sekai-extras/games.json", json.dumps([{"id": "own", "name": "Own", "run": home + "/bin/Own.exe -c 'sleep 20; :'", "exe": "Own.exe"}, {"id": "Bad Id", "run": "x"}, {"id": "broken", "run": "/no/such/program"},
+          {"id": "genshin", "exe": "not-the-real-one.exe"}]))
     write(home + "/.config/sekai-extras/covers/own.png", "x")
     write(home + "/fstab", f"# note\nUUID=1 / ext4 defaults 0 1\nUUID=2 {home}/drive ext4 defaults 0 2\n")
     write(home + "/bin/hyprctl", "#!/bin/sh\necho '[]'\n", 0o755)
@@ -97,6 +98,50 @@ try:
     assert look(12)["genshin"]["state"] == "ready" and len(sent) == 1, sent
     os.unlink(games + "/G/d")                                       # a game that lives without a file is ready, launcher open or not
     look(100); assert look(12)["genshin"]["state"] == "ready"
+    # ---- game mode: the video wallpaper is off during a game, and comes back whatever happens
+    desk = {"video": True, "up": True}; asked = []
+    def shell(*args):
+        asked.append(args)
+        if not desk["up"]: return ""
+        if args[1] == "set": desk["video"] = args[3] == "true"; return ""
+        return "wallpaper.video = " + json.dumps(desk["video"])
+    hub.shell = shell; wall = hub.Wallpaper()
+    wall.look(False, 0); assert not asked                               # no game, nothing to do
+    wall.look(True, 3); assert not desk["video"] and os.path.exists(hub.WALL)
+    n = len(asked); wall.look(True, 6); assert len(asked) == n          # once, not at every look
+    wall.look(False, 9); assert not desk["video"]                       # a game that starts twice
+    wall.look(False, 30); assert desk["video"] and not os.path.exists(hub.WALL)
+    n = len(asked); wall.look(False, 90); assert len(asked) == n
+    wall.look(True, 100); desk["video"] = True; wall.look(True, 130); assert desk["video"]     # switched on by hand meanwhile: stays on
+    wall.look(False, 200); assert desk["video"] and not os.path.exists(hub.WALL)
+    desk["video"] = False; wall.look(True, 300); assert not os.path.exists(hub.WALL)            # the user's own choice
+    wall.look(False, 400); assert not desk["video"]; desk["video"] = True
+    wall.look(True, 500); desk["up"] = False; wall = hub.Wallpaper()    # the computer went off during a game
+    wall.look(False, 0); assert os.path.exists(hub.WALL)                # SekaiPop is not up yet
+    desk["up"] = True; wall.look(False, 5); assert not desk["video"]; wall.look(False, 11); assert desk["video"] and not os.path.exists(hub.WALL)
+    wall.look(True, 600); wall.look(False, 603, hurry=True); assert not desk["video"]; wall.look(False, 611, hurry=True); assert desk["video"]
+    desk["up"] = False; wall.look(True, 700); assert not os.path.exists(hub.WALL); desk["up"] = True; wall.look(True, 711); assert not desk["video"]
+    assert hub.restore() and desk["video"]
+
+    # ---- memory running short: measured on a real computer, a game stuttering while it was loading, then playing smoothly
+    stood = [0.1, 0.0, 0.1, 8.0, 34.9, 0.0, 0.0, 0.0, 0.0, 19.6, 11.6, 0.0, 0.0, 0.0, 3.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.1, 2.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]      # percent of every two seconds
+    real = hub.read; total = [0]; free = [27]; card = [0.5]
+    hub.read = lambda path, default="": "some avg10=0 total=%d\nfull avg10=0 total=0" % total[0] if path == "/proc/pressure/memory" else "MemTotal: 100 kB\nMemAvailable: %d kB\n" % free[0] if path == "/proc/meminfo" else real(path, default)
+    hub.card_share = lambda: card[0]
+    def strain(watch, start, seconds, share=0):
+        words = []
+        for i in range(seconds // 2): total[0] += share * 20000; words.append(watch.look(True, start + i * 2))
+        return words
+    watch = hub.Strain(); words = []
+    for i, share in enumerate(stood): total[0] += int(share * 20000); words.append(watch.look(True, i * 2))
+    assert "memory" in words[:12], words                               # while it stutters
+    assert strain(watch, 200, 60) == [""] * 30                          # and not once it runs smoothly
+    free[0] = 5; assert watch.look(True, 300) == "memory"; free[0] = 27
+    card[0] = 0.95; watch = hub.Strain(); words = strain(watch, 0, 60); assert words[0] == "" and words[-1] == "video", words   # not for a short peak
+    assert watch.look(False, 100) == ""
+    hub.read = real
+    assert call("mode", "off") == {"ok": True, "code": "off"} and not hub.mode() and call("mode", "on")["ok"] and hub.mode()
+
     # a look that fails is skipped, not fatal
     looks = []
     def shaky():

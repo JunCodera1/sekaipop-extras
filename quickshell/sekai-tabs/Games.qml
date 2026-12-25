@@ -80,7 +80,16 @@ Scope {
                                 width: heading.implicitWidth + 40; height: 36; radius: 18; color: root.teal; border { width: 3; color: root.navy }
                                 Text { id: heading; anchors.centerIn: parent; text: hub.t("title"); color: root.navy; font { pixelSize: 17; bold: true } }
                             }
-                            Text { visible: hub.awake; anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: "☕ " + hub.t("awake"); color: root.navy; font { pixelSize: 14; bold: true } }
+                            Pill {
+                                id: mode
+                                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                width: 168; main: hub.mode; label: "🎮 " + hub.t(hub.mode ? "modeon" : "modeoff"); onClicked: hub.setMode(!hub.mode)
+                            }
+                            Text {
+                                visible: text !== "" && parent.width > 640
+                                anchors { right: mode.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                                text: [hub.awake ? "☕ " + hub.t("awake") : "", hub.still ? hub.t("still") : ""].filter(s => s).join(" · "); color: root.navy; font { pixelSize: 14; bold: true }
+                            }
                         }
                         Text { visible: hub.items.length === 0; text: hub.t(hub.watched ? "none" : "off"); color: root.navy; font.pixelSize: 15 }
                         Flickable {

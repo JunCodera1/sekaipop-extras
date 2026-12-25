@@ -10,7 +10,7 @@ SOUNDS=$HOME/.local/share/sekai-sounds
 MENU=$HOME/.local/share/applications
 RULE=/etc/udev/rules.d/70-sekai-touchpad.rules
 LINE='pcall(require, "custom.sekai-extras") -- added by sekaipop-extras'
-QML=(DeviceState.qml DeviceList.qml Devices.qml GameState.qml GameCover.qml Games.qml CareState.qml CareBook.qml CareTrend.qml CareDetail.qml Care.qml ChibiSprite.qml Chibi.qml shell.qml)
+QML=(DeviceState.qml DeviceList.qml Devices.qml GameState.qml GameCover.qml Games.qml GameGuard.qml CareState.qml CareBook.qml CareTrend.qml CareDetail.qml Care.qml ChibiSprite.qml Chibi.qml shell.qml)
 ART=(miyu.webp CREDITS.md)                               # the character and who made her
 ENTRIES=(sekai-devices sekai-games sekai-care)           # in the bar and in the application menu
 declare -A SHARED=([sekai-devices]="DeviceState.qml DeviceList.qml" [sekai-games]="GameState.qml GameCover.qml" [sekai-care]="CareState.qml")   # a bar entry needs its own copy of these
@@ -91,6 +91,7 @@ do_uninstall() {
     printf '%s\n' "$rest" > "$keys"                 # keeps the file itself, which may be a link
   fi
   rm -f "${CUSTOM:?}/sekai-extras.lua"
+  if [ -x "$BIN/sekai-games" ]; then "$BIN/sekai-games" restore >/dev/null 2>&1 || true; fi     # the video wallpaper, if a game had it switched off
   for name in "${QML[@]}"; do rm -f "${QS:?}/${name:?}"; done
   for name in "${ART[@]}"; do rm -f "${QS:?}/chibi/${name:?}"; done
   for id in "${ENTRIES[@]}"; do
