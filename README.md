@@ -22,6 +22,7 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 
 - **Window list**: Alt+Tab shows every window with a preview, across workspaces. A quick tap switches straight to the last window. Resting the pointer in the top-left corner opens it too.
 - **Device panel**: plugging in a USB drive, memory card or Android phone shows a small card. Open a drive, remove it safely, browse a phone's files or mirror its screen.
+- **Rescue card**: when a drive was pulled out while in use, it names who still holds on to it, checks the drive, mounts it again, and lists the files to look at.
 - **Game hub**: your games as cards. Play, close, see download progress and time played. Game mode frees memory while you play.
 - **Care**: which programs fill the memory, with a button to close them, one button to clean up, and a check that says why the network is slow.
 - **Project board**: your git projects, what is not committed or pushed, one click to open them in your editor, a button to run them, and your week as a report.
@@ -212,7 +213,7 @@ sekai-sound mute close          # or: unmute close
 
 ## Tested on
 
-One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far, and **Reconnect** and **Use 5 GHz** only with a stand-in for NetworkManager. The projector card has only been tested with virtual screens and made-up sound outputs; those cannot show colours or brightness, so these two have not been seen on a real screen.
+One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far, the rescue card with a virtual USB drive in a virtual machine, and **Reconnect** and **Use 5 GHz** only with a stand-in for NetworkManager. The projector card has only been tested with virtual screens and made-up sound outputs; those cannot show colours or brightness, so these two have not been seen on a real screen.
 
 Tests: `tests/run.sh`
 

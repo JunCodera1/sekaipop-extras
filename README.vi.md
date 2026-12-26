@@ -22,6 +22,7 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 
 - **Danh sách cửa sổ**: Alt+Tab hiện mọi cửa sổ kèm hình xem trước, ở tất cả workspace. Bấm nhanh thì chuyển thẳng về cửa sổ trước đó. Để chuột ở góc trên bên trái cũng mở được.
 - **Bảng thiết bị**: cắm USB, thẻ nhớ hoặc điện thoại Android thì hiện một thẻ nhỏ. Mở ổ, tháo an toàn, xem file hoặc chiếu màn hình điện thoại.
+- **Thẻ cứu ổ**: ổ bị rút khi đang được dùng thì thẻ chỉ ra ai còn giữ nó, kiểm tra rồi gắn lại, và liệt kê các file nên xem lại.
 - **Game Hub**: các game thành thẻ. Mở, đóng, xem tiến độ tải và giờ chơi. Chế độ game dọn bộ nhớ trong lúc bạn chơi.
 - **Chăm máy**: app nào đang ngốn RAM, kèm nút tắt, một nút để dọn dẹp, và nút kiểm tra xem mạng chậm do đâu.
 - **Bảng dự án**: các project git của bạn, cái nào chưa commit hay chưa đẩy, bấm một cái là mở bằng trình viết code, có nút để chạy, và tổng kết tuần để viết báo cáo.
@@ -74,6 +75,16 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 - Ổ mã hóa có hiện ra nhưng không mở khóa được ở đây.
 - Xem file điện thoại cần Dolphin, kio-extras và chọn "Truyền tệp" trên máy. Chiếu màn hình cần scrcpy, android-tools và bật Gỡ lỗi USB.
 - Bảng theo ngôn ngữ hệ thống (Anh hoặc Việt). Muốn chọn thì ghi `en` hoặc `vi` vào `~/.config/sekai-extras/lang`.
+
+### Ổ bị rút ngang
+
+Rút một ổ có trong `/etc/fstab` khi còn chương trình dùng nó thì thư mục của ổ vẫn trỏ tới ổ đã mất. Cắm lại cũng không hết: cứ báo "Input/output error" cho tới khi mọi chương trình nhả ra. Lúc đó một thẻ sẽ hiện lên giúp bạn:
+
+- Thẻ nêu tên chương trình còn giữ ổ và file nào đang mở để ghi. **Đóng** là nhờ chương trình tự đóng; chỉ khi nó không chịu mới có **Buộc đóng**, và phải bấm hai lần. Terminal thì bạn tự gõ `cd`.
+- **Kiểm tra và gắn lại** gỡ ổ đã mất, để systemd kiểm tra ổ thật rồi gắn lại. Màn hình sẽ hỏi mật khẩu của bạn. Không bao giờ gỡ kiểu ép buộc.
+- Sau đó thẻ liệt kê các file ghi trong hai phút trước lúc rút, vì chúng có thể bị cụt hoặc rỗng. Kiểm tra ổ không nói lên nội dung file còn nguyên hay không: hãy mở thử.
+- Nếu ổ có lỗi mà bước kiểm tra không tự sửa, ổ sẽ không được gắn lại và thẻ báo rõ.
+- Ổ không ai dùng thì hệ thống tự gỡ nên không có thẻ. USB mở từ bảng thiết bị do udisks lo. Chưa hỗ trợ Btrfs và thư mục mạng.
 
 ## Máy chiếu hoặc TV
 
@@ -202,7 +213,7 @@ sekai-sound mute close          # hoặc: unmute close
 
 ## Đã thử trên
 
-Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập; **Kết nối lại** và **Dùng 5 GHz** mới thử với NetworkManager giả. Thẻ máy chiếu mới thử với màn hình ảo và loa giả; màn hình ảo không có màu và độ sáng để chỉnh, nên hai phần này chưa được xem trên màn hình thật.
+Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập, phần cứu ổ mới thử bằng USB ảo trong máy ảo; **Kết nối lại** và **Dùng 5 GHz** mới thử với NetworkManager giả. Thẻ máy chiếu mới thử với màn hình ảo và loa giả; màn hình ảo không có màu và độ sáng để chỉnh, nên hai phần này chưa được xem trên màn hình thật.
 
 Kiểm tra: `tests/run.sh`
 
