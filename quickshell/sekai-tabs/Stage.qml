@@ -106,7 +106,7 @@ Scope {
         }
     }
 
-    component Spot: Item {           // the hole is cut by the odd-even rule and moved as a shape, as Presenter Overlay does it
+    component Spot: Item {           // the hole is cut by the odd-even rule and moved as a shape, as Presenter Overlay does it (MIT, notice in StageDraw.qml)
         id: spot
         required property var screen
         readonly property real size: Math.round(height * 0.17)
