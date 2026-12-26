@@ -9,7 +9,7 @@
   sekai-devices mirror <phone>   show a phone's screen (scrcpy)
 Commands print {"ok": …, "code": …}. Nothing is mounted by itself, and nothing here formats or deletes.
 A drive listed in /etc/fstab, or mounted outside /run/media and /media, is "fixed": it is never ejected."""
-import glob, json, os, select, shutil, subprocess, sys, time
+import glob, json, os, re, select, shutil, subprocess, sys, time
 NOT_FILES = {"swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "zfs_member", "bcache", "BitLocker"}
 COLUMNS = "NAME,PATH,TYPE,TRAN,RM,HOTPLUG,SIZE,FSTYPE,LABEL,PARTLABEL,UUID,PARTUUID,MOUNTPOINTS,MODEL,VENDOR,FSAVAIL"
 
@@ -68,7 +68,31 @@ def blocks():
     except (ValueError, KeyError): return []
 
 def all_drives(devices=None):
-    return drives(blocks() if devices is None else devices, read("/etc/fstab"), "SEKAI_DEVICES_LOOP" in os.environ)
+    found = drives(blocks() if devices is None else devices, read(FSTAB), "SEKAI_DEVICES_LOOP" in os.environ)
+    waiting = {l["device"] for l in lost() if l["device"]}      # opening it now would mount it on top of its dead self
+    for v in (v for d in found for v in d["volumes"] if v["id"] in waiting): v["lost"] = True
+    return found
+
+# ---- drives that were pulled out while something used them
+FSTAB, MOUNTS, NUMBERS, BY = os.environ.get("SEKAI_FSTAB") or "/etc/fstab", "/proc/self/mountinfo", "/sys/dev/block/", "/dev/disk/by-"
+
+def plain(word): return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), word)
+
+def device_for(spec):
+    """The device an entry of /etc/fstab means, if it is plugged in."""
+    kind, _, name = spec.replace('"', "").partition("=")
+    path = BY + kind.lower() + "/" + name if kind in ("UUID", "LABEL", "PARTUUID", "PARTLABEL") else kind
+    return os.path.realpath(path) if path.startswith("/dev/") and os.path.exists(path) else ""
+
+def lost():
+    """Folders of /etc/fstab still mounted from a device that no longer exists. Never looks into the folder itself."""
+    wanted = {plain(w[1]).rstrip("/"): w[0] for w in map(str.split, read(FSTAB).splitlines()) if len(w) > 2 and w[0][0] != "#"}
+    top = {}                                                    # the last one mounted on a folder is the one you see
+    for line in read(MOUNTS).splitlines():
+        left, _, right = line.partition(" - "); w = left.split()
+        if len(w) > 4 and right: top[plain(w[4])] = w[2]
+    return [dict(path=at, name=os.path.basename(at), device=device_for(wanted[at])) for at, number in top.items()
+            if wanted.get(at) and not number.startswith("0:") and not os.path.exists(NUMBERS + number)]
 
 # ---- phones
 def phones():
@@ -96,18 +120,21 @@ def leaving():
 def mark(path):
     with open(LEAVING, "w") as f: f.write(path)
 
-def state(): return dict(lang=language(), drives=all_drives(), phones=phones(), leaving=leaving())
+def state(): return dict(lang=language(), drives=all_drives(), phones=phones(), leaving=leaving(), lost=lost())
 
 def watch():
     """Ends when standard input closes, so it never outlives the panel. Any input asks for a fresh look."""
     events = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=block", "--subsystem-match=usb"],
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     table = open("/proc/self/mountinfo")
-    poll = select.poll(); last = None
+    poll = select.poll(); last = None; since = None             # since: when each lost drive was pulled out, 0 if nobody saw it
     poll.register(0, select.POLLIN); poll.register(events.stdout, select.POLLIN); poll.register(table, select.POLLPRI)
     try:
         while True:
-            now = json.dumps(state())
+            now = state(); gone = [l["path"] for l in now["lost"]]
+            since = {at: 0 if since is None else since.get(at, int(time.time())) for at in gone}
+            for l in now["lost"]: l["since"] = since[l["path"]]
+            now = json.dumps(now)
             if now != last: print(now, flush=True); last = now
             wait = None
             while ready := poll.poll(wait):                     # let a burst of events settle first
@@ -125,7 +152,9 @@ def file_manager(address):
 
 def open_volume(path):
     known = blocks()
-    if not any(v["id"] == path and not v["locked"] for d in all_drives(known) for v in d["volumes"]): return "gone"
+    volume = next((v for d in all_drives(known) for v in d["volumes"] if v["id"] == path and not v["locked"]), None)
+    if not volume: return "gone"
+    if volume.get("lost"): return "lost"
     def where(): return next((m for disk in known for n in tree(disk) if n["path"] == path for m in mounts(n)), None)
     if not where():
         code, text = run("udisksctl", "mount", "-b", path, "--no-user-interaction", timeout=60)

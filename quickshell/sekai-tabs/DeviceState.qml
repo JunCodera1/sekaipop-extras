@@ -11,6 +11,7 @@ Scope {
     property bool loaded: false
     property bool vi: false
     property var items: []           // drives, then phones
+    property var lost: []            // pulled out while in use, and still mounted: [{ path, name, device, since }]
     property var notes: ({})         // device id -> { text, bad }
     property string busy: ""         // "verb id" while an action runs
     property var message: null       // { text, bad } about a device that is gone
@@ -27,7 +28,7 @@ Scope {
         wait: ["Working…", "Đang làm…"], writing: ["Writing the last data, do not unplug yet…", "Đang ghi nốt dữ liệu, khoan rút…"],
         safe: ["%1: safe to unplug now", "%1: rút được rồi"], pulled: ["%1 was unplugged without being removed safely. Check the files you copied last.", "%1 bị rút khi chưa tháo an toàn. Hãy kiểm tra lại các file vừa chép."],
         inuse: ["Not removed: still in use", "Chưa tháo được: đang có chương trình dùng"], inuseby: ["Not removed: in use by %1", "Chưa tháo được: %1 đang dùng"],
-        gone: ["It is no longer there", "Thiết bị không còn ở đó"], fixed: ["This drive is always connected", "Ổ này gắn cố định"], mountfail: ["Could not open this drive", "Không mở được ổ này"],
+        gone: ["It is no longer there", "Thiết bị không còn ở đó"], fixed: ["This drive is always connected", "Ổ này gắn cố định"], mountfail: ["Could not open this drive", "Không mở được ổ này"], lost: ["It was pulled out while in use, and has to be brought back first (see the card)", "Ổ bị rút khi đang dùng, cần gắn lại trước (xem thẻ bên cạnh)"],
         filehint: ["Empty? Unlock the phone and choose \"File transfer\"", "Trống? Mở khóa máy rồi chọn \"Truyền tệp\""],
         nofiles: ["Choose \"File transfer\" on the phone first", "Hãy chọn \"Truyền tệp\" trên điện thoại trước"], nodolphin: ["Needs Dolphin and kio-extras", "Cần có Dolphin và kio-extras"],
         noscrcpy: ["Needs scrcpy and android-tools", "Cần có scrcpy và android-tools"], nodebug: ["Turn on USB debugging on the phone first", "Hãy bật Gỡ lỗi USB trên điện thoại trước"],
@@ -52,6 +53,7 @@ Scope {
 
     function update(state) {
         vi = state.lang === "vi"
+        if (JSON.stringify(lost) !== JSON.stringify(state.lost ?? [])) lost = state.lost ?? []
         const now = state.drives.map(d => Object.assign({ kind: "drive" }, d)).concat(state.phones.map(p => Object.assign({ kind: "phone" }, p)))
         const added = now.filter(d => !items.some(o => o.id === d.id)), removed = items.filter(o => !now.some(d => d.id === o.id))
         items = now

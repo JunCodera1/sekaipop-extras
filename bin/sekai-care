@@ -5,6 +5,10 @@
   sekai-care watch             the same every few seconds, one line each, until nobody reads it
   sekai-care scan              measure what can be cleaned
   sekai-care unplug DRIVE [ask]             unmount a USB drive and switch it off, if no program of yours uses it
+  sekai-care holders DRIVE     which programs keep a drive that was pulled out too early from coming back
+  sekai-care release DRIVE ID [force]       ask one of them to close
+  sekai-care rescue DRIVE [TIME [FILE...]]  let go of the dead drive, check it and mount it again; then list what was written
+                               just before TIME, when it was pulled out, and which FILEs are gone. Never by force
   sekai-care allow DRIVE unplug|mount on|off   may I unplug it without a password; is it mounted when plugged in
   sekai-care folders [DRIVE]   measure the big folders in your home, or on a mounted drive
   sekai-care clean ID...       empty these; only the names that scan prints are understood, never a path
@@ -31,9 +35,12 @@ DESKTOP = {"systemd", "hyprland", "start-hyprland", "kwin_wayland", "xwayland", 
 BACKGROUND = {"java", "node", "ollama", "dotnet", "qemu-system-x86_64", "deno", "bun"}
 
 sys.dont_write_bytecode = True
-_loader = importlib.machinery.SourceFileLoader("sekai_games", os.path.join(os.path.dirname(os.path.realpath(__file__)), "sekai-games"))
-games = importlib.util.module_from_spec(importlib.util.spec_from_loader("sekai_games", _loader))
-_loader.exec_module(games)
+def neighbour(name):
+    loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), os.path.join(os.path.dirname(os.path.realpath(__file__)), name))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+games, devices = neighbour("sekai-games"), neighbour("sekai-devices")
 read, base, lang = games.read, games.base, games.lang
 
 
@@ -207,9 +214,9 @@ def drives():
         return os.path.exists(f"/dev/disk/by-{way}/" + name.strip('"')) if way else kind.startswith("/dev/") and os.path.exists(kind)
     wanted = ["/"] + [s for s in spots(read(games.FSTAB)) if re.match(r"/(mnt|media|run/media|data|home)(/|$)", s)]
     wanted += sorted(s for s in mounted if s.startswith("/run/media/"))
-    result = []
+    result = []; dead = {l["path"] for l in devices.lost()}         # pulled out while in use: still mounted, but nothing is behind it
     for spot in dict.fromkeys(wanted):
-        item = {"path": spot, "name": spot.rstrip("/").split("/")[-1], "here": spot in mounted, "plugged": spot not in mounted and plugged(spot), "total": 0, "free": 0, "device": "", "kind": "", "model": "", "number": "", "files": 0, "locked": False}
+        item = {"path": spot, "name": spot.rstrip("/").split("/")[-1], "here": spot in mounted and spot not in dead, "plugged": spot not in mounted and plugged(spot), "total": 0, "free": 0, "device": "", "kind": "", "model": "", "number": "", "files": 0, "locked": False}
         if item["here"]:                    # never ask a drive that is not there: that can hang
             try:
                 s = os.statvfs(spot)
@@ -502,7 +509,7 @@ def close(name, force=False):
         return say(False, "gone")
     own = [table[p] for p in g["pids"]]
     if g.get("game"):
-        done = subprocess.run([sys.executable, "-I", _loader.path, "stop", g["game"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45).returncode
+        done = subprocess.run([sys.executable, "-I", games.__spec__.loader.path, "stop", g["game"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45).returncode
         return say(done == 0, "closed" if done == 0 else "open")
     if force or not g["windows"]:
         for sig, seconds in ((signal.SIGTERM, 5), (signal.SIGKILL, 2)):
@@ -614,15 +621,15 @@ def scan():
     return 0
 
 
-def admin(*command, text=None):
-    """One command as root, after the desktop has asked for the password: "done", "cancelled" or "failed"."""
+def admin(*command, text=None, codes={}):
+    """One command as root, after the desktop has asked for the password: "done", "cancelled", "failed" or what codes says."""
     try:
         r = subprocess.run([*ADMIN, *command], input=text, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     except OSError:
         return "failed"
     if r.returncode:
         print(r.stderr.strip(), file=sys.stderr)
-    return {0: "done", 126: "cancelled"}.get(r.returncode, "failed")
+    return {0: "done", 126: "cancelled", **codes}.get(r.returncode, "failed")
 
 
 def allow(top, what, on):
@@ -695,6 +702,125 @@ def unplug(top, ask=False):
     return say(True, "safe" if not off.returncode else "unmounted")
 
 
+# ---- a drive that was pulled out while a program used it --------------------------------------------
+
+def holders(top):
+    """My programs that still have something open on it: [{id, name, kind, writing}]. Without a kind of "app" or "work" it is not ours to close."""
+    table = programs(); wins = windows(); groups_ = groups(table, wins); found = {}
+    owner = {pid: up for up, g in groups_.items() for pid in g["pids"]}
+    for pid, p in table.items():
+        if pid == os.getpid() or not (on_drive(pid, [top]) or f" {top}/" in read(f"{PROC}/{pid}/maps")):
+            continue
+        up = owner.get(pid)
+        if p.name in SHELLS:
+            kind, who, name = "shell", pid, p.name
+        elif p.name in DESKTOP:
+            kind, who, name = "desktop", pid, p.name
+        elif up and (up == pid or table[up].name == p.name or groups_[up].get("game")):       # the program itself, not something it started
+            kind, who, name = "app", up, groups_[up].get("title") or table[up].name
+        else:
+            kind, who, name = "work", pid, p.name
+        item = found.setdefault(who, {"id": ident(who, table), "name": name, "kind": kind, "writing": []})
+        item["writing"] += [f for f in writing(pid, top) if f not in item["writing"]]
+    inside = {pid for who, h in found.items() if h["kind"] == "app" for pid in groups_[who]["pids"]}
+    return [h for who, h in found.items() if h["kind"] == "app" or who not in inside]        # a terminal inside a program goes with it
+
+
+def writing(pid, top):
+    """Files on the drive this program has open for writing."""
+    result = []
+    try:
+        for fd in os.listdir(f"{PROC}/{pid}/fd"):
+            aim = os.readlink(f"{PROC}/{pid}/fd/{fd}")
+            how = re.search(r"^flags:\s+([0-7]+)", read(f"{PROC}/{pid}/fdinfo/{fd}"), re.M)
+            if aim.startswith(top + "/") and how and int(how[1], 8) & os.O_ACCMODE:
+                result.append(aim)
+    except OSError:
+        pass
+    return result
+
+
+def lost(top):
+    return next((l for l in devices.lost() if l["path"] == top), None)
+
+
+def release(top, name, force=False):
+    """Close one program that holds a lost drive. Only a program that really does."""
+    item = next((h for h in holders(top) if h["id"] == name), None) if lost(top) else None
+    if not item:
+        return say(False, "gone")
+    if item["kind"] == "app":
+        return close(name, force)
+    if item["kind"] != "work":
+        return say(False, "unknown")
+    p = programs().get(int(name.split("-")[0]))
+    if p:
+        send(p, signal.SIGKILL if force else signal.SIGTERM)
+    return say(True, "closed") if not p or wait(lambda: not alive(p), 5) else say(False, "open")
+
+
+# As root: let go, look that it is really gone, and only then mount what is plugged in now. systemd checks the drive first.
+RESCUE = """/usr/bin/systemctl stop -- "$1"
+if /usr/bin/findmnt -n -M "$2" >/dev/null; then exit 11; fi
+/usr/bin/systemctl start -- "$1" || exit 12"""
+
+
+def rescue(top, since=0, watched=()):
+    item = lost(top)
+    if not item or top == "/":
+        return say(False, "unknown")
+    if not item["device"]:
+        return say(False, "absent")
+    keeps = holders(top)
+    if keeps:
+        return say(False, "used", users=[h["name"] for h in keeps])
+    unit = output("systemd-escape", "--path", "--suffix=mount", top).strip()
+    if not re.fullmatch(r"[A-Za-z0-9:_.\\-]+\.mount", unit):
+        return say(False, "failed")
+    begun = int(time.time())
+    code = admin("/usr/bin/sh", "-c", RESCUE, "sekai-rescue", unit, top, codes={11: "used", 12: "mountfail"})
+    if code != "done":
+        return say(False, code, users=[])
+    number_ = next((w[2] for w in map(str.split, reversed(read(devices.MOUNTS).splitlines())) if len(w) > 4 and devices.plain(w[4]) == top), "")
+    try:
+        node = os.stat(devices.device_for(source_of(top))).st_rdev
+        right = number_ == f"{os.major(node)}:{os.minor(node)}"
+    except OSError:
+        right = False
+    if not right or lost(top):              # believe what is there, not what a command answered
+        return say(False, "mountfail")
+    told = output("journalctl", "-b", "-o", "cat", "--no-pager", "-t", "systemd-fsck", "-S", f"@{begun}")
+    missing = [f[len(top) + 1:] for f in watched if f.startswith(top + "/") and not os.path.lexists(f)]
+    return say(True, "done", since=since, missing=missing, check="repaired" if re.search(r"recovering journal|FIXED|MODIFIED", told, re.I) else "clean" if "clean" in told else "", **(written(top, since) if since else {"files": [], "count": 0, "whole": False}))
+
+
+def source_of(top):
+    return next((w[0] for w in map(str.split, read(devices.FSTAB).splitlines()) if len(w) > 2 and w[0][0] != "#" and devices.plain(w[1]).rstrip("/") == top), "")
+
+
+def written(top, since, before=120, seconds=20):
+    """Files that changed in the last two minutes before the drive was pulled out, newest first. Only looks."""
+    found = []; end = time.monotonic() + seconds; whole = True; there = os.stat(top).st_dev; todo = [top]
+    while todo:
+        if time.monotonic() > end:
+            whole = False; break
+        try:
+            with os.scandir(todo.pop()) as entries:
+                for e in entries:
+                    s = e.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(s.st_mode):
+                        if s.st_dev == there:
+                            todo.append(e.path)
+                    elif since - before <= s.st_ctime <= since + 30:
+                        found.append((s.st_ctime, e.path[len(top) + 1:], s.st_size))
+        except PermissionError:
+            continue                        # lost+found and the like
+        except OSError:
+            whole = False
+    found.sort(reverse=True)
+    return {"files": [{"name": n, "size": z} for _, n, z in found[:50]], "count": len(found), "whole": whole}
+
+
 def folders_of(top):
     """Folders and files of 100 MB and more, three levels deep: {path below top: bytes}. Only looks."""
     if top != HOME and not any(d["here"] and d["path"] == top for d in drives()):
@@ -756,6 +882,13 @@ def main(args):
         return unplug(rest[0], len(rest) == 2)
     if verb == "allow" and len(rest) == 3 and rest[1] in ("unplug", "mount") and rest[2] in ("on", "off"):
         return allow(rest[0], rest[1], rest[2] == "on")
+    if verb == "holders" and len(rest) == 1:
+        print(json.dumps({"holders": holders(rest[0]) if lost(rest[0]) else []}, ensure_ascii=False))
+        return 0
+    if verb == "release" and (len(rest) == 2 or rest[2:] == ["force"]):
+        return release(rest[0], rest[1], len(rest) == 3)
+    if verb == "rescue" and rest and (len(rest) == 1 or rest[1].isdigit()):
+        return rescue(rest[0], int(rest[1]) if len(rest) > 1 else 0, rest[2:])
     if verb == "clean":
         return clean(rest)
     if verb == "close" and (len(rest) == 1 or rest[1:] == ["force"]):

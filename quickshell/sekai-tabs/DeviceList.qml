@@ -68,7 +68,7 @@ Column {
                             visible: vol.known; y: 26; width: parent.width - 110; height: 8; radius: 4; color: root.hover
                             Rectangle { height: 8; radius: 4; color: root.accent; width: vol.known ? parent.width * Math.max(0.03, Math.min(1, 1 - vol.modelData.free / vol.modelData.size)) : 0 }
                         }
-                        Pill { visible: !vol.modelData.locked; anchors.right: parent.right; y: 4; main: true; label: root.ctl.t("open"); onClicked: root.ctl.act("open", vol.modelData.id, card.modelData) }
+                        Pill { visible: !vol.modelData.locked && !vol.modelData.lost; anchors.right: parent.right; y: 4; main: true; label: root.ctl.t("open"); onClicked: root.ctl.act("open", vol.modelData.id, card.modelData) }
                     }
                 }
                 Row {
@@ -77,7 +77,8 @@ Column {
                     Pill { label: root.ctl.t("mirror"); onClicked: root.ctl.act("mirror", card.modelData.id, card.modelData) }
                 }
                 Pill { visible: card.modelData.kind === "drive" && !card.modelData.fixed; label: root.ctl.t("eject"); onClicked: root.ctl.act("eject", card.modelData.id, card.modelData) }
-                Words { visible: card.modelData.fixed === true; width: parent.width; text: root.ctl.t("isfixed"); opacity: 0.7 }
+                Words { readonly property bool lost: (card.modelData.volumes ?? []).some(v => v.lost)
+                    visible: card.modelData.fixed === true; width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; text: root.ctl.t(lost ? "lost" : "isfixed"); opacity: 0.7 }
                 Words { visible: card.remark !== null; width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; text: card.remark?.text ?? ""; color: card.remark?.bad ? root.bad : root.ink; font.bold: true }
             }
         }

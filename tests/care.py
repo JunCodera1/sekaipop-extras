@@ -156,6 +156,34 @@ try:
     assert call("close", listed()["Stuck"]["id"], "force") == {"ok": True, "code": "closed"}
     assert stuck.wait(5) != 0 and bystander.poll() is None
 
+    # ---- a drive that was pulled out while in use: who holds it, and nothing by force
+    top = home + "/gone drive"; os.makedirs(top + "/deep"); dead = dict(path=top, name="gone drive", device=""); there = [dead]
+    care.devices.lost = lambda: there; asked = []; care.ADMIN = ["sh", "-c", 'echo "$@" >> "$HOME/asked"; exit $(cat "$HOME/code")', "sh"]
+    def do(verb, *args):
+        said = []; care.say = lambda ok, code="", **more: said.append(dict(more, ok=ok, code=code)) or 0
+        getattr(care, verb)(*args); return said[0]
+    viewer = app("viewer", f"cd '{top}'; trap 'kill $!; exit 0' TERM; sleep 60 & wait"); show((viewer, "Viewer", "0x6"))
+    copy = subprocess.Popen(["sleep", "60"], stdout=open(top + "/half", "w"), start_new_session=True); term = subprocess.Popen([bash], cwd=top, stdin=subprocess.PIPE, start_new_session=True)
+    looker = subprocess.Popen(["sleep", "60"], stdin=open(top + "/half"), start_new_session=True); running += [copy, term, looker]; time.sleep(0.3)
+    who = {h["id"].split("-")[0]: h for h in care.holders(top)}
+    assert {p: h["kind"] for p, h in who.items()} == {str(viewer.pid): "app", str(copy.pid): "work", str(term.pid): "shell", str(looker.pid): "work"}, who       # and not the viewer's own sleep
+    assert who[str(copy.pid)]["writing"] == [top + "/half"] and who[str(looker.pid)]["writing"] == [], who
+    assert do("rescue", top)["code"] == "absent"; dead["device"] = "/dev/sdz1"
+    r = do("rescue", top); assert r["code"] == "used" and len(r["users"]) == 4 and not os.path.exists(home + "/asked"), r
+    assert do("release", top, who[str(term.pid)]["id"], True)["code"] == "unknown" and term.poll() is None
+    assert do("release", top, f"{os.getpid()}-1")["code"] == do("release", top, f"{copy.pid}-1", True)["code"] == do("release", home, who[str(copy.pid)]["id"])["code"] == "gone" and copy.poll() is None
+    for p in (copy, looker): assert do("release", top, who[str(p.pid)]["id"])["ok"]
+    for p in (viewer, term): os.killpg(p.pid, 9); p.wait()
+    assert care.holders(top) == []
+    if shutil.which("systemd-escape"):
+        for code, answer in (("126", "cancelled"), ("127", "failed"), ("11", "used"), ("12", "mountfail"), ("0", "mountfail")):        # 0: it says done, but the dead drive is still there
+            write(home + "/code", text=code); assert do("rescue", top)["code"] == answer, (code, answer)
+        said = open(home + "/asked").read(); assert ".mount " + top in said and " -l" not in said and "umount" not in care.RESCUE, said
+    there.clear(); assert do("rescue", top)["code"] == do("rescue", "/")["code"] == "unknown"
+    write(top + "/deep/new.jpg", 10); os.symlink(outside, top + "/link"); now = int(time.time())
+    r = care.written(top, now); assert r["whole"] and {f["name"]: f["size"] for f in r["files"]}.get("deep/new.jpg") == 10 and "half" in {f["name"] for f in r["files"]} and not any("precious" in f["name"] for f in r["files"]), r
+    assert care.written(top, now - 1000)["count"] == 0 and care.written(top, now, seconds=-1)["whole"] is False
+
     # ---- the desktop itself is never listed, whatever has a window
     for vital in ("Hyprland", "qs", "fcitx5"):
         p = app(vital); show((p, vital, "0x4"))

@@ -43,7 +43,8 @@ ShellRoot {
     }
     function released() { if (open && !sticky) commit() }
 
-    Devices {}
+    Devices { id: gadgets; quiet: rescue.visible; onPanelChanged: if (panel && rescue.drive) rescue.shown = true }
+    Rescue { id: rescue; ctl: gadgets.ctl; friend: chibi; beside: gadgets.panel }
     Games { id: gameHub }
     Care { id: care; games: gameHub.ctl }
     Projects { id: projects }

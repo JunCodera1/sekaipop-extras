@@ -52,3 +52,20 @@ world(disk("/dev/sdb", part("/dev/sdb1", uuid="u")), fstab="UUID=u /mnt/data ext
 assert dev.eject("/dev/sdb") == "fixed" and calls == []
 assert dev.eject("/dev/sdz") == "gone" and dev.eject("/dev/sdb1") == "gone" and calls == []
 assert dev.open_volume("/dev/sdb") == "gone" and calls == [], "only listed volumes open"
+
+# pulled out while in use: still mounted, but its device number is gone
+import os, tempfile
+world(disk("/dev/sdb", part("/dev/sdb1", uuid="u")))
+box = tempfile.mkdtemp(); os.makedirs(box + "/numbers/8:17"); os.makedirs(box + "/by-uuid")
+dev.NUMBERS, dev.BY, dev.MOUNTS, dev.FSTAB = box + "/numbers/", box + "/by-", "mounts", "fstab"
+table = {"fstab": "UUID=root / ext4\nUUID=u /mnt/my\\040data ext4 defaults 0 2\n# UUID=x /mnt/old ext4\nUUID=net /mnt/net btrfs"}
+dev.read = lambda path: table.get(path, "")
+def mounted(*rows): table["mounts"] = "\n".join(f"50 26 {n} / {at} rw - ext4 {d} rw" for n, at, d in rows)
+mounted(("259:2", "/", "/dev/nvme0n1p2"), ("8:17", "/mnt/my\\040data", "/dev/sdb1")); assert dev.lost() == [], "alive, and / is never lost"
+mounted(("8:1", "/mnt/my\\040data", "/dev/sda1"), ("8:1", "/mnt/old", "/dev/sda1"), ("8:1", "/run/media/me/X", "/dev/sda1"), ("0:44", "/mnt/net", "net"))
+assert dev.lost() == [dict(path="/mnt/my data", name="my data", device="")], dev.lost()
+dev.device_for = lambda spec: "/dev/sdb1" if spec == "UUID=u" else ""
+assert dev.lost()[0]["device"] == "/dev/sdb1"
+assert dev.open_volume("/dev/sdb1") == "lost" and calls == [], "never mounted on top of its dead self"
+mounted(("8:1", "/mnt/my\\040data", "/dev/sda1"), ("8:17", "/mnt/my\\040data", "/dev/sdb1")); assert dev.lost() == [], "the newest one counts"
+import shutil; shutil.rmtree(box)

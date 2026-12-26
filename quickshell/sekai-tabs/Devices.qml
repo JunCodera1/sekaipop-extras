@@ -11,12 +11,13 @@ Scope {
     readonly property color teal: "#00EFDD"
     readonly property color navy: "#4B4A6E"
     property alias ctl: devices
+    property bool quiet: false       // the rescue card is telling the same story
     property bool panel: false       // opened with the shortcut: shows everything until closed
     property bool hovered: false     // the pointer is on the panel: do not hide it
     property var fresh: []           // just plugged in: shown for a while
     property bool telling: false     // the message is news here
     readonly property var shown: panel ? devices.items : devices.items.filter(d => fresh.includes(d.id))
-    readonly property bool visible: panel || ((shown.length > 0 || telling && devices.message !== null) && !(ToplevelManager.activeToplevel?.fullscreen ?? false))
+    readonly property bool visible: panel || ((shown.length > 0 || telling && devices.message !== null) && !quiet && !(ToplevelManager.activeToplevel?.fullscreen ?? false))
 
     function play(name) { Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/sekai-sound", "play", name]) }
     function linger(ms) { hide.interval = ms; hide.restart() }

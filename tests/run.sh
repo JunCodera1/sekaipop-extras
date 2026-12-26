@@ -26,6 +26,7 @@ ok "menu entry uses the full path" grep -qxF "Exec=\"$HOME/.local/bin/sekai-devi
 for p in plugin.json Bar.qml Popup.qml Service.qml DeviceState.qml DeviceList.qml; do ok "bar entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-devices/$p"; done
 ok "game card in place" test -s "$HOME/.config/quickshell/sekai-tabs/GameGuard.qml"
 ok "projector card in place" test -s "$HOME/.config/quickshell/sekai-tabs/Projector.qml"
+ok "rescue card in place" test -s "$HOME/.config/quickshell/sekai-tabs/Rescue.qml"
 for p in plugin.json Bar.qml Popup.qml Service.qml GameState.qml GameCover.qml; do ok "games entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-games/$p"; done
 ok "games menu entry uses the full path" grep -qxF "Exec=\"$HOME/.local/bin/sekai-games\" panel" "$HOME/.local/share/applications/sekai-games.desktop"
 for p in plugin.json Bar.qml Popup.qml Service.qml CareState.qml; do ok "care entry has $p" test -s "$HOME/.config/sekaipop/plugins/sekai-care/$p"; done

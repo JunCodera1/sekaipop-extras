@@ -75,6 +75,16 @@ This adds a udev rule that lets the person signed in at the computer read the to
 - Phone files need Dolphin and kio-extras, and "File transfer" chosen on the phone. Mirroring needs scrcpy, android-tools, and USB debugging turned on.
 - The panel follows your system language (English or Vietnamese). To choose, put `en` or `vi` in `~/.config/sekai-extras/lang`.
 
+### Pulled out too early
+
+Pull out a drive from `/etc/fstab` while a program uses it, and its folder keeps pointing at a drive that is gone. Plugging it in again does not help: you get "Input/output error" until every program lets go. A card then helps you out of it:
+
+- It names who still holds on to the drive, and which file they had open for writing. **Close** asks a program to close; only if it stays open does it become **Force**, which needs a second press. A terminal is left to you: type `cd` there.
+- **Check and mount again** lets go of the dead drive, has systemd check the real one, and mounts it. Your desktop asks for your password. Nothing is ever unmounted by force.
+- Then it lists the files written in the two minutes before, because those are the ones that may be cut short or empty. That the drive was checked says nothing about what is inside your files: open them.
+- If the check finds damage it will not repair by itself, the drive stays unmounted, and the card says so.
+- A drive that nobody used lets go by itself, so there is no card. USB sticks opened from the panel are left to udisks. Btrfs and network folders are not covered.
+
 ## Projector or TV
 
 - Only when Hyprland runs inside KWin, and with `kscreen-doctor` (package libkscreen). On its own, Hyprland handles screens itself and the card does nothing.
