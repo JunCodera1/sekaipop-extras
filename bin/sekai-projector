@@ -5,12 +5,13 @@
   sekai-projector panel      open or close the panel
   sekai-projector status     print what is plugged in, change nothing
   sekai-projector restore    put notifications and sound back now
+  sekai-projector pointer    print where the pointer is whenever it moves, for the laser and the spotlight
 While watching, lines on standard input change things: {"set": "picture", "to": false}. Names: picture, awake, quiet, sound,
 and with "screen" for one projector: down (upside down), back (left and right swapped), color ("", "bright" or "film"),
 light (30 to 100) and reset. They are remembered for each projector.
 What it changes is written down first (~/.local/state/sekai-extras/projector.json), so a crash or a power cut loses nothing.
 Sound never moves to the projector unless you ask for it."""
-import fcntl, glob, hashlib, json, os, select, struct, subprocess, sys, time, zlib
+import fcntl, glob, hashlib, json, os, select, socket, struct, subprocess, sys, time, zlib
 PLAIN = dict(os.environ, LC_ALL="C")      # the same words in every language
 HOME = os.path.expanduser("~")
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
@@ -407,9 +408,20 @@ def watch():
         for p in (plug, audio):
             if p is not None: p.kill(); p.wait()
 
+def pointer():
+    """Asks Hyprland sixty times a second, which costs next to nothing. Ends when standard input closes."""
+    door = "%s/hypr/%s/.socket.sock" % (RUNTIME, os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")); last = None
+    while not select.select([0], [], [], 1 / 60)[0]:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(2)
+            try: s.connect(door); s.sendall(b"cursorpos"); at = s.recv(64).decode().replace(",", " ").split()
+            except OSError: return 1
+        if len(at) == 2 and at != last: print(*at, flush=True); last = at
+
 def main(args):
     verb = args[0] if len(args) == 1 else ""
     if verb == "watch": watch()
+    elif verb == "pointer": return pointer()
     elif verb == "panel": return run("qs", "-c", "sekai-tabs", "ipc", "call", "projector", "toggle") is None
     elif verb == "status":
         inner, others = screens() or (None, [])

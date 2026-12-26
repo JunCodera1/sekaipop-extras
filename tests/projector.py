@@ -224,3 +224,18 @@ os.environ["PATH"] = env["PATH"]
 again = importlib.util.module_from_spec(importlib.util.spec_from_loader("projector", loader)); loader.exec_module(again)
 assert again.chosen_sink() == "" and again.choose_sink("away") and again.chosen_sink() == "away" and again.choose_sink("") and again.chosen_sink() == ""
 script("pw-metadata", "exit 0"); assert again.chosen_sink() is None
+
+# where the pointer is: said once for every move, asked of Hyprland's own socket, and over as soon as nobody listens
+import socket, threading
+door = box.name + "/hypr/sig/.socket.sock"; os.makedirs(os.path.dirname(door)); places = ["5, 6"] * 5 + ["7, 8"]; asked = []
+ear = socket.socket(socket.AF_UNIX); ear.bind(door); ear.listen()
+def answer():
+    while True:
+        try: c, _ = ear.accept()
+        except OSError: return
+        with c: asked.append(c.recv(99)); c.sendall((places.pop(0) if len(places) > 1 else places[0]).encode())
+threading.Thread(target=answer, daemon=True).start()
+p = subprocess.Popen([sys.executable, "-I", sys.argv[1], "pointer"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=dict(env, HYPRLAND_INSTANCE_SIGNATURE="sig"))
+assert [p.stdout.readline(), p.stdout.readline()] == ["5 6\n", "7 8\n"] and set(asked) == {b"cursorpos"}
+p.stdin.close(); assert p.wait(3) == 0 and p.stdout.read() == ""
+p = subprocess.run([sys.executable, "-I", sys.argv[1], "pointer"], stdin=subprocess.PIPE, capture_output=True, env=dict(env, HYPRLAND_INSTANCE_SIGNATURE="gone"), timeout=5); assert not p.stdout

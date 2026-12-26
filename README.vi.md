@@ -27,6 +27,7 @@ Vài món thêm cho [SekaiPop](https://github.com/Blapples/SekaiPop), giao diệ
 - **Chăm máy**: app nào đang ngốn RAM, kèm nút tắt, một nút để dọn dẹp, và nút kiểm tra xem mạng chậm do đâu.
 - **Bảng dự án**: các project git của bạn, cái nào chưa commit hay chưa đẩy, bấm một cái là mở bằng trình viết code, có nút để chạy, và tổng kết tuần để viết báo cáo.
 - **Thẻ máy chiếu**: cắm máy chiếu hoặc TV là màn hình tự hiện lên. Thông báo được ẩn, máy không tự ngủ, và bạn chọn tiếng phát ở đâu. Chỉ dành cho Hyprland chạy trong KWin.
+- **Công cụ trình chiếu**: chấm laser, rọi sáng, vẽ lên màn hình, màn hình nghỉ có đếm ngược, và bảng canh nét máy chiếu. Dùng được cả khi gọi video.
 - **Miyu**, bạn chibi: ngủ khi bạn rời máy, nhảy theo nhạc, đổ mồ hôi khi máy nóng.
 - **Âm thanh** khi đăng nhập, mở/đóng cửa sổ, đổi workspace, có thông báo, chụp màn hình, cắm/rút thiết bị và sạc. Tự im khi đang chơi game hoặc xem toàn màn hình.
 - **Vuốt 3 ngón** (tùy chọn): trái/phải đổi workspace, lên mở danh sách, xuống đóng. Chỉ dành cho Hyprland chạy *bên trong* trình quản lý khác như KWin; chạy trực tiếp thì SekaiPop đã có sẵn cử chỉ.
@@ -64,6 +65,9 @@ Lệnh này thêm một quy tắc udev cho người đang ngồi tại máy đ�
 | Ctrl+Super+X | Bảng Chăm máy, cũng có trong menu ứng dụng |
 | Ctrl+Super+P | Bảng dự án, cũng có trong menu ứng dụng |
 | Ctrl+Super+H | Thẻ máy chiếu |
+| Ctrl+Super+L | Trình chiếu: laser, rồi rọi sáng, rồi tắt |
+| Ctrl+Super+B | Trình chiếu: vẽ lên màn hình |
+| Ctrl+Super+N | Trình chiếu: màn hình nghỉ |
 | Ctrl+Super+C | Bật/tắt Miyu |
 | Ctrl+Super+M | Bật/tắt toàn bộ âm thanh |
 
@@ -94,6 +98,19 @@ Rút một ổ có trong `/etc/fstab` khi còn chương trình dùng nó thì th
 - Tiếng vẫn phát ở chỗ cũ cho tới khi bạn chọn máy chiếu. Lựa chọn này được nhớ cho lần sau, và lúc đó phím âm lượng chỉnh tiếng của máy chiếu.
 - Rút dây thì thông báo và âm thanh về như cũ. Trạng thái cũ được ghi lại trước, nên máy treo hay mất điện cũng không sao: lần đăng nhập sau sẽ được trả lại.
 - Những gì bạn tự đổi trong lúc đó thì không bị đụng tới.
+
+### Khi đang trình chiếu
+
+![Laser, rọi sáng, vẽ và màn hình nghỉ trên trang chiếu mẫu](docs/present.png)
+
+- **Laser** và **Rọi sáng** đi theo con trỏ. Bấm chuột và gõ phím vẫn tới thẳng trang chiếu.
+- **Vẽ**: bút, mũi tên, khung với bốn màu. Ctrl+Z hoàn tác, C xóa hết, lăn chuột chỉnh độ dày, T ẩn thanh, Esc kết thúc và xóa nét vẽ. Trong lúc vẽ, trang chiếu không nhận phím.
+- **Nghỉ** che màn hình: đen hẳn, hoặc có "Quay lại lúc 15:10" và đếm ngược. Đây không phải khóa máy: bấm chuột hoặc Esc là hết.
+- **Canh nét** hiện khung viền, vòng tròn, các mức xám và chữ nhỏ, để lấy nét và xem hình có bị cắt mép không.
+- Muốn phóng to thì dùng Super+= và Super+− có sẵn của SekaiPop; laser và rọi sáng phóng theo.
+- Máy chiếu chép nguyên màn hình của bạn, nên người xem thấy mọi thứ bạn thấy. Vì vậy không có ghi chú riêng, đồng hồ riêng, và không giữ yên hình được khi bạn làm việc khác.
+- Không cắm máy chiếu vẫn dùng được. Rút máy chiếu thì công cụ đang mở tự tắt.
+- Phần vẽ và cách khoét vòng sáng lấy từ [Presenter Overlay](https://github.com/andreas-bylund/presenter-overlay) của Andreas Bylund (MIT, ghi công trong `StageDraw.qml`). Ý tưởng từ [Projecteur](https://github.com/gbin/Projecteur), [hyprlaser](https://github.com/dcaixinha/hyprlaser), [pdfpc](https://github.com/pdfpc/pdfpc) và [Present the Screen](https://github.com/akashanil-dev/omarchy-present).
 
 ## Game Hub
 
@@ -213,10 +230,10 @@ sekai-sound mute close          # hoặc: unmute close
 
 ## Đã thử trên
 
-Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập, phần cứu ổ mới thử bằng USB ảo trong máy ảo; **Kết nối lại** và **Dùng 5 GHz** mới thử với NetworkManager giả. Thẻ máy chiếu mới thử với màn hình ảo và loa giả; màn hình ảo không có màu và độ sáng để chỉnh, nên hai phần này chưa được xem trên màn hình thật.
+Một laptop: Arch Linux, Hyprland 0.57 bên trong KWin, Quickshell 0.3.2. Chưa thử Hyprland chạy trực tiếp. Phần tháo ổ mới thử với ổ giả lập, phần cứu ổ mới thử bằng USB ảo trong máy ảo; **Kết nối lại** và **Dùng 5 GHz** mới thử với NetworkManager giả. Thẻ máy chiếu mới thử với màn hình ảo và loa giả; màn hình ảo không có màu và độ sáng để chỉnh, nên hai phần này chưa được xem trên màn hình thật. Công cụ trình chiếu được thử trong một phiên ẩn với trang mẫu, chưa thử trước người xem.
 
 Kiểm tra: `tests/run.sh`
 
 ## Giấy phép
 
-[MIT](LICENSE) cho phần mã; hình Miyu theo CC BY 4.0, xem ở trên
+[MIT](LICENSE) cho phần mã, gồm cả lớp vẽ của Andreas Bylund; hình Miyu theo CC BY 4.0, xem ở trên

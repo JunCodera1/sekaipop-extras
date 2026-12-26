@@ -49,7 +49,8 @@ ShellRoot {
     Care { id: care; games: gameHub.ctl }
     Projects { id: projects }
     Chibi { id: chibi; games: gameHub.ctl; care: care.ctl; projects: projects.ctl }
-    Projector { friend: chibi }
+    Projector { id: projector; friend: chibi; onTool: name => stage.use(name) }
+    Stage { id: stage; vi: projector.vi; plugged: projector.on }
     GameGuard { games: gameHub.ctl; care: care.ctl; friend: chibi }
 
     Timer { id: showLater; interval: 130; onTriggered: if (root.open) root.shown = true }

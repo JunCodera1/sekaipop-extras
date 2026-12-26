@@ -27,6 +27,7 @@ Small add-ons for [SekaiPop](https://github.com/Blapples/SekaiPop), a Hyprland +
 - **Care**: which programs fill the memory, with a button to close them, one button to clean up, and a check that says why the network is slow.
 - **Project board**: your git projects, what is not committed or pushed, one click to open them in your editor, a button to run them, and your week as a report.
 - **Projector card**: plug in a projector or TV and your screen appears on it. Notifications hide, the computer stays awake, and you choose where the sound goes. Only for Hyprland running inside KWin.
+- **Presenting tools**: a laser dot, a spotlight, drawing on the screen, a pause screen with a countdown, and a card to focus the projector. Also for a video call.
 - **Miyu**, a chibi friend: sleeps when you leave, dances to your music, sweats when the laptop is hot.
 - **Sound effects** for login, windows, workspaces, notifications, screenshots, devices and the charger. They stay silent while a game or full-screen window is in front.
 - **Three-finger swipes** (optional): left/right changes workspace, up opens the window list, down closes it. Only for Hyprland running *inside* another compositor such as KWin; on its own, SekaiPop already has gestures.
@@ -64,6 +65,9 @@ This adds a udev rule that lets the person signed in at the computer read the to
 | Ctrl+Super+X | Care panel, also in the application menu |
 | Ctrl+Super+P | Project board, also in the application menu |
 | Ctrl+Super+H | Projector card |
+| Ctrl+Super+L | Presenting: laser, then spotlight, then off |
+| Ctrl+Super+B | Presenting: draw on the screen |
+| Ctrl+Super+N | Presenting: pause screen |
 | Ctrl+Super+C | Miyu on or off |
 | Ctrl+Super+M | All sounds on or off |
 
@@ -94,6 +98,19 @@ Pull out a drive from `/etc/fstab` while a program uses it, and its folder keeps
 - Sound stays where it was until you pick the projector. That choice is remembered for the next time, and the volume keys then control the projector.
 - Unplugging puts notifications and sound back. What they were is written down first, so a crash or a power cut does not leave them changed: it is put right at the next login.
 - Anything you change yourself in between is left alone.
+
+### While you present
+
+![Laser, spotlight, drawing and the pause screen over sample slides](docs/present.png)
+
+- **Laser** and **Spotlight** follow your pointer. Clicks and keys go straight through to your slides.
+- **Draw**: pen, arrow and box in four colours. Ctrl+Z takes back, C clears, the wheel sets the thickness, T hides the bar, Esc ends it and wipes the drawing. Your slides get no keys meanwhile.
+- **Pause** covers the screen, black or with "Back at 15:10" and a countdown. It is not a lock: any click or Esc ends it.
+- **Focus** shows a frame, a circle, grey steps and small text, to sharpen the picture and see whether its edges are cut off.
+- To zoom in, use SekaiPop's own Super+= and Super+−; the laser and the spotlight go along.
+- A projector shows a copy of your screen, so the audience sees everything you see. There are no private notes, no private clock, and the picture cannot be frozen while you do something else.
+- They work without a projector too. Unplugging one ends the tool in use.
+- Drawing comes from [Presenter Overlay](https://github.com/andreas-bylund/presenter-overlay) by Andreas Bylund (MIT, notice in `StageDraw.qml`), and so does the way the spotlight is cut out. Ideas from [Projecteur](https://github.com/gbin/Projecteur), [hyprlaser](https://github.com/dcaixinha/hyprlaser), [pdfpc](https://github.com/pdfpc/pdfpc) and [Present the Screen](https://github.com/akashanil-dev/omarchy-present).
 
 ## Game hub
 
@@ -213,10 +230,10 @@ sekai-sound mute close          # or: unmute close
 
 ## Tested on
 
-One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far, the rescue card with a virtual USB drive in a virtual machine, and **Reconnect** and **Use 5 GHz** only with a stand-in for NetworkManager. The projector card has only been tested with virtual screens and made-up sound outputs; those cannot show colours or brightness, so these two have not been seen on a real screen.
+One laptop: Arch Linux, Hyprland 0.57 inside KWin, Quickshell 0.3.2. Hyprland on its own has not been tried. Removing drives has only been tested with simulated ones so far, the rescue card with a virtual USB drive in a virtual machine, and **Reconnect** and **Use 5 GHz** only with a stand-in for NetworkManager. The projector card has only been tested with virtual screens and made-up sound outputs; those cannot show colours or brightness, so these two have not been seen on a real screen. The presenting tools were tested in a hidden session with sample slides, not in front of an audience.
 
 Tests: `tests/run.sh`
 
 ## License
 
-[MIT](LICENSE) for the code; Miyu's artwork is CC BY 4.0, see above
+[MIT](LICENSE) for the code, including the drawing layer by Andreas Bylund; Miyu's artwork is CC BY 4.0, see above

@@ -9,6 +9,7 @@ import Quickshell.Hyprland
 Scope {
     id: root
     property var friend: null        // Chibi: the card sits above her
+    signal tool(string name)         // one of the presenting tools was chosen
     readonly property string helper: Quickshell.env("SEKAI_PROJECTOR") || Quickshell.env("HOME") + "/.local/bin/sekai-projector"
     readonly property color teal: "#00EFDD"
     readonly property color navy: "#4B4A6E"
@@ -33,6 +34,8 @@ Scope {
         tune: ["Adjust the picture", "Chỉnh hình"], down: ["Upside down (hung from the ceiling)", "Lật ngược (máy treo trần)"], back: ["Swap left and right (seen from behind)", "Đổi trái phải (chiếu từ sau màn)"],
         colors: ["Colours", "Kiểu màu"], normal: ["Normal", "Thường"], bright: ["Bright room", "Phòng sáng"], film: ["Film", "Xem phim"],
         light: ["Brightness", "Độ sáng"], reset: ["Back to normal", "Về như ban đầu"], kept: ["Remembered for this projector", "Được nhớ riêng cho máy chiếu này"],
+        tools: ["While you present", "Khi đang trình chiếu"], laser: ["Laser", "Laser"], spot: ["Spotlight", "Rọi sáng"], draw: ["Draw", "Vẽ"], pause: ["Pause", "Nghỉ"], test: ["Focus", "Canh nét"],
+        toolhint: ["Ctrl+Super+L laser and spotlight, B draw, N pause. Super+= and Super+− zoom.", "Ctrl+Super+L laser, rọi sáng · B vẽ · N nghỉ. Super+= và Super+− phóng to, thu nhỏ."],
         silent: ["The projector offers no sound", "Máy chiếu này không nhận tiếng"]
     })
     function t(key) { return words[key][vi ? 1 : 0] }
@@ -214,6 +217,16 @@ Scope {
                             }
                         }
                     }
+                    Rectangle { visible: root.on; width: parent.width; height: 2; radius: 1; color: "#DDE0F0" }
+                    Text { text: root.t("tools"); color: root.navy; font { pixelSize: 14; bold: true } }
+                    Flow {
+                        width: parent.width; spacing: 8
+                        Repeater {
+                            model: ["laser", "spot", "draw", "pause", "test"]
+                            Pill { required property string modelData; label: root.t(modelData); onClicked: { root.dismiss(); root.tool(modelData) } }
+                        }
+                    }
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: root.t("toolhint"); color: root.navy; opacity: 0.8; font.pixelSize: 12 }
                     Text { visible: root.on && root.settled && !(root.now?.sounds ?? []).some(s => s.kind === "screen"); text: root.t("silent"); color: root.navy; opacity: 0.8; font.pixelSize: 12 }
                 }
             }
