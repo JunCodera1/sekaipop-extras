@@ -56,8 +56,9 @@ Scope {
     // a drive nobody uses lets go by itself within a moment: only a drive that stays stuck is news
     Timer { id: patience; interval: 2500; onTriggered: if (root.drive) { root.shown = true; root.play("device-off") } }
     onDriveChanged: {
+        if (drive && result && doing === "") { result = null; shown = false; trouble = "" }      // pulled out once more: the old story is over
         if (drive && !shown && !result) { if (!patience.running) patience.start() }
-        else if (!drive) { patience.stop(); holders = null; stuck = ""; sure = ""; if (doing !== "rescue") { trouble = ""; if (!result) shown = false } }
+        else if (!drive) { patience.stop(); holders = null; seen = ({}); stuck = ""; sure = ""; if (doing !== "rescue") { trouble = ""; if (!result) shown = false } }
     }
     function play(name) { Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/sekai-sound", "play", name]) }
     function toggle() { if (visible) dismiss(); else if (drive) shown = true }
